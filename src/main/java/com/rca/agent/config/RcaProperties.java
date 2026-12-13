@@ -29,6 +29,7 @@ public class RcaProperties {
   private LogProperties log = new LogProperties();
   private HistoryProperties history = new HistoryProperties();
   private AlertProperties alerts = new AlertProperties();
+  private EvalProperties eval = new EvalProperties();
 
   public LlmProperties getLlm() {
     return llm;
@@ -60,6 +61,14 @@ public class RcaProperties {
 
   public void setHistory(HistoryProperties history) {
     this.history = history;
+  }
+
+  public EvalProperties getEval() {
+    return eval;
+  }
+
+  public void setEval(EvalProperties eval) {
+    this.eval = eval;
   }
 
   public AlertProperties getAlerts() {
@@ -413,6 +422,37 @@ public class RcaProperties {
 
     public void setWebhookUrl(String webhookUrl) {
       this.webhookUrl = webhookUrl;
+    }
+  }
+
+  /** Settings for the evaluation set of past incidents. */
+  public static class EvalProperties {
+    private boolean enabled = false;
+    private String dir;
+    private double passThreshold = 0.7;
+
+    public boolean isEnabled() {
+      return enabled;
+    }
+
+    public void setEnabled(boolean enabled) {
+      this.enabled = enabled;
+    }
+
+    public String getDir() {
+      return dir;
+    }
+
+    public void setDir(String dir) {
+      this.dir = dir;
+    }
+
+    public double getPassThreshold() {
+      return passThreshold;
+    }
+
+    public void setPassThreshold(double passThreshold) {
+      this.passThreshold = passThreshold;
     }
   }
 }

@@ -97,17 +97,27 @@ public class RcaService {
    * @return structured response; {@code analysisId} is set when history is enabled
    */
   public RcaResponse analyze(RcaRequest request, String source) {
-    RcaResponse response =
-        analysisTimer.record(
-            () -> {
-              try {
-                return doAnalyze(request);
-              } catch (RuntimeException e) {
-                analysisErrorCounter.increment();
-                throw e;
-              }
-            });
+    RcaResponse response = analyzeWithoutSaving(request);
     return history == null ? response : history.save(request, response, source);
+  }
+
+  /**
+   * Performs a full root cause analysis without saving it to the analysis history. Used by the
+   * evaluation set so test runs don't fill the history.
+   *
+   * @param request the analysis request containing issue details, logs, and repo info
+   * @return structured response with no {@code analysisId}
+   */
+  public RcaResponse analyzeWithoutSaving(RcaRequest request) {
+    return analysisTimer.record(
+        () -> {
+          try {
+            return doAnalyze(request);
+          } catch (RuntimeException e) {
+            analysisErrorCounter.increment();
+            throw e;
+          }
+        });
   }
 
   private RcaResponse doAnalyze(RcaRequest request) {

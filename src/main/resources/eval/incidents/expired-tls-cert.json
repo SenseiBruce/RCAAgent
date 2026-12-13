@@ -1,0 +1,17 @@
+{
+  "id": "expired-tls-cert",
+  "title": "Calls to partner API fail with SSL errors",
+  "issueDescription": "All calls to the shipping partner started failing at 00:00 UTC today.",
+  "logContent": "2026-11-15T00:00:07Z ERROR [ship-sync-1] c.a.shipping.PartnerClient - Request to partner failed\njavax.net.ssl.SSLHandshakeException: PKIX path validation failed: java.security.cert.CertPathValidatorException: validity check failed\nCaused by: java.security.cert.CertificateExpiredException: NotAfter: Sat Nov 15 00:00:00 UTC 2026\n    at com.acme.shipping.PartnerClient.post(PartnerClient.java:58)\n2026-11-15T00:01:07Z ERROR [ship-sync-1] c.a.shipping.PartnerClient - Request to partner failed: SSLHandshakeException",
+  "expected": {
+    "severities": [
+      "HIGH",
+      "CRITICAL"
+    ],
+    "rootCauseKeywords": [
+      "certificate|cert|tls|ssl",
+      "expired|expiry|notafter|validity"
+    ],
+    "minRecommendations": 1
+  }
+}

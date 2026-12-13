@@ -1,0 +1,18 @@
+{
+  "id": "cache-serialization-after-deploy",
+  "title": "Product pages 500 right after deploy",
+  "issueDescription": "Right after deploying version 4.2, product pages return 500 for every product. Rolling back fixes it.",
+  "logContent": "2026-11-18T11:05:22Z ERROR [http-nio-8080-exec-1] c.a.catalog.ProductController - Failed to load product 1042\norg.springframework.data.redis.serializer.SerializationException: Could not read JSON: Unrecognized field \"priceCents\" (class com.acme.catalog.Product), not marked as ignorable\n    at com.acme.catalog.ProductCache.get(ProductCache.java:39)\n2026-11-18T11:05:22Z INFO  [main] c.a.catalog.Application - Started version 4.2.0; cache prefix product:v1:",
+  "expected": {
+    "severities": [
+      "HIGH",
+      "CRITICAL"
+    ],
+    "rootCauseKeywords": [
+      "cache|redis",
+      "serializ|deserializ|json|unrecognized field|pricecents",
+      "version|schema|prefix|deploy|v1"
+    ],
+    "minRecommendations": 1
+  }
+}

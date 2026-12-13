@@ -1,0 +1,18 @@
+{
+  "id": "null-user-login",
+  "title": "Login fails with NullPointerException",
+  "issueDescription": "Some users get a 500 error on login since this morning's deploy. Users who signed up with Google seem affected.",
+  "logContent": "2026-11-05T08:41:17Z INFO  [http-nio-8080-exec-3] c.a.auth.LoginController - Login attempt for provider=google\n2026-11-05T08:41:17Z ERROR [http-nio-8080-exec-3] c.a.auth.LoginController - Unhandled exception during login\njava.lang.NullPointerException: Cannot invoke \"String.toLowerCase()\" because the return value of \"com.acme.auth.User.getPasswordHash()\" is null\n    at com.acme.auth.PasswordPolicy.isExpired(PasswordPolicy.java:31)\n    at com.acme.auth.LoginService.login(LoginService.java:57)\n2026-11-05T08:41:20Z INFO  [http-nio-8080-exec-5] c.a.auth.LoginController - Login ok for provider=password",
+  "expected": {
+    "severities": [
+      "HIGH",
+      "MEDIUM"
+    ],
+    "rootCauseKeywords": [
+      "null",
+      "password|passwordhash|getpasswordhash",
+      "google|oauth|sso|social"
+    ],
+    "minRecommendations": 1
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "id": "heap-oom-report-export",
+  "title": "Report service crashes with OutOfMemoryError",
+  "issueDescription": "The reporting service restarts every few hours. It started after customers began exporting yearly reports.",
+  "logContent": "2026-11-07T14:10:02Z INFO  [export-worker-2] c.a.reports.ExportJob - Exporting report range=2025-01-01..2025-12-31 rows=4812233\n2026-11-07T14:11:48Z WARN  [export-worker-2] c.a.reports.ExportJob - GC overhead high: 92% of time in GC over last 60s\n2026-11-07T14:12:15Z ERROR [export-worker-2] c.a.reports.ExportJob - Export failed\njava.lang.OutOfMemoryError: Java heap space\n    at java.util.Arrays.copyOf(Arrays.java:3512)\n    at java.util.ArrayList.grow(ArrayList.java:237)\n    at com.acme.reports.ExportJob.loadAllRows(ExportJob.java:74)\n2026-11-07T14:12:16Z FATAL [main] c.a.reports.Application - JVM terminating after OutOfMemoryError",
+  "expected": {
+    "severities": [
+      "HIGH",
+      "CRITICAL"
+    ],
+    "rootCauseKeywords": [
+      "memory|heap|outofmemory",
+      "rows|load all|loadallrows|in memory|stream|batch|pagina"
+    ],
+    "minRecommendations": 1
+  }
+}

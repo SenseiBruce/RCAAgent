@@ -1,0 +1,17 @@
+{
+  "id": "disk-full-uploads",
+  "title": "File uploads fail with 500",
+  "issueDescription": "Users can't upload attachments. It started around midnight; nothing was deployed.",
+  "logContent": "2026-11-12T00:03:44Z ERROR [http-nio-8080-exec-9] c.a.files.UploadController - Upload failed for attachment.pdf\njava.io.IOException: No space left on device\n    at java.base/sun.nio.ch.FileDispatcherImpl.write0(Native Method)\n    at com.acme.files.LocalStorage.store(LocalStorage.java:46)\n2026-11-12T00:03:44Z WARN  [scheduling-1] c.a.files.TempCleaner - Temp cleanup skipped: job disabled by flag files.cleanup.enabled=false\n2026-11-12T00:05:10Z ERROR [http-nio-8080-exec-2] c.a.files.UploadController - Upload failed: No space left on device",
+  "expected": {
+    "severities": [
+      "HIGH",
+      "CRITICAL"
+    ],
+    "rootCauseKeywords": [
+      "disk|space|no space left",
+      "cleanup|clean up|temp|tmp"
+    ],
+    "minRecommendations": 1
+  }
+}
