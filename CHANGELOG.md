@@ -12,6 +12,7 @@
 
 ### Added
 
+- Web app "Past analyses" panel: a Trends tab with incidents per day by severity, incidents that keep coming back and files that keep coming up; bundled frontend rebuilt
 - `GET /api/v1/rca/analyses/trends`: incidents per day, severity and source over the last `days`, the files that keep coming up, and groups of incidents that keep coming back
 - Web app "Past analyses" panel: review an analysis (correct, partly correct or wrong, with a note), filter by review, see review accuracy, open similar past incidents and download the postmortem draft; bundled frontend rebuilt
 - Postmortem drafts: `GET /api/v1/rca/analyses/{id}/postmortem` renders a saved analysis as Markdown (summary table, root cause, evidence, related commits, code, action-item checklist, review and similar past incidents); `download=true` saves it as `rca-<id>.md`

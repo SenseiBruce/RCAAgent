@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { maskSecrets } from './maskSecrets'
 import { severityClass } from './severity'
+import TrendsView from './TrendsView'
 
 export type Verdict = 'CORRECT' | 'PARTIAL' | 'WRONG'
 
@@ -135,6 +136,7 @@ export default function HistoryPanel({ onClose }: { onClose: () => void }) {
   const [note, setNote] = useState('')
   const [saving, setSaving] = useState(false)
   const [reviewMessage, setReviewMessage] = useState<string | null>(null)
+  const [view, setView] = useState<'list' | 'trends'>('list')
 
   const load = useCallback(async (q: string, sev: string, rev: string) => {
     setLoading(true)
@@ -440,78 +442,103 @@ export default function HistoryPanel({ onClose }: { onClose: () => void }) {
         </div>
       ) : (
         <>
-          <form className="history-search" onSubmit={onSearch}>
-            <input
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search description or root cause"
-              aria-label="Search past analyses"
-            />
-            <select
-              value={severity}
-              onChange={(e) => setSeverity(e.target.value)}
-              aria-label="Filter by severity"
+          <div className="history-tabs" role="group" aria-label="View">
+            <button
+              type="button"
+              className="chip-btn"
+              aria-pressed={view === 'list'}
+              onClick={() => setView('list')}
             >
-              {SEVERITIES.map((s) => (
-                <option key={s} value={s}>
-                  {s || 'All severities'}
-                </option>
-              ))}
-            </select>
-            <select
-              value={review}
-              onChange={(e) => setReview(e.target.value)}
-              aria-label="Filter by review"
-            >
-              {REVIEW_FILTERS.map((r) => (
-                <option key={r.value} value={r.value}>
-                  {r.label}
-                </option>
-              ))}
-            </select>
-            <button type="submit" className="chip-btn">
-              Search
+              List
             </button>
-          </form>
+            <button
+              type="button"
+              className="chip-btn"
+              aria-pressed={view === 'trends'}
+              onClick={() => setView('trends')}
+            >
+              Trends
+            </button>
+          </div>
 
-          {stats && stats.reviewed > 0 && (
-            <p className="history-meta" data-testid="history-stats">
-              {stats.reviewed} of {stats.total} reviewed
-              {stats.accuracy !== null && ` · ${Math.round(stats.accuracy * 100)}% right`}
-            </p>
-          )}
-
-          {loading ? (
-            <p className="history-empty">Loading…</p>
-          ) : items.length === 0 && !error ? (
-            <p className="history-empty">No saved analyses yet.</p>
+          {view === 'trends' ? (
+            <TrendsView onOpen={(id) => void open(id)} />
           ) : (
-            <ul className="history-list">
-              {items.map((item) => (
-                <li key={item.id}>
-                  <button
-                    type="button"
-                    className="history-item"
-                    onClick={() => void open(item.id)}
-                  >
-                    <span className={`severity-badge ${severityClass(item.severity ?? '')}`}>
-                      {item.severity || 'UNKNOWN'}
-                    </span>
-                    <span className="history-item-text">
-                      <span className="history-item-title">{maskSecrets(item.issueDescription)}</span>
-                      {item.rootCause && (
-                        <span className="history-item-cause">{maskSecrets(item.rootCause)}</span>
-                      )}
-                      <span className="history-meta">
-                        {formatDate(item.createdAt)} · {item.source}
-                        {item.feedback ? ` · ${verdictLabel(item.feedback)}` : ''}
-                      </span>
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
+            <>
+              <form className="history-search" onSubmit={onSearch}>
+                <input
+                  type="search"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Search description or root cause"
+                  aria-label="Search past analyses"
+                />
+                <select
+                  value={severity}
+                  onChange={(e) => setSeverity(e.target.value)}
+                  aria-label="Filter by severity"
+                >
+                  {SEVERITIES.map((s) => (
+                    <option key={s} value={s}>
+                      {s || 'All severities'}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={review}
+                  onChange={(e) => setReview(e.target.value)}
+                  aria-label="Filter by review"
+                >
+                  {REVIEW_FILTERS.map((r) => (
+                    <option key={r.value} value={r.value}>
+                      {r.label}
+                    </option>
+                  ))}
+                </select>
+                <button type="submit" className="chip-btn">
+                  Search
+                </button>
+              </form>
+
+              {stats && stats.reviewed > 0 && (
+                <p className="history-meta" data-testid="history-stats">
+                  {stats.reviewed} of {stats.total} reviewed
+                  {stats.accuracy !== null && ` · ${Math.round(stats.accuracy * 100)}% right`}
+                </p>
+              )}
+
+              {loading ? (
+                <p className="history-empty">Loading…</p>
+              ) : items.length === 0 && !error ? (
+                <p className="history-empty">No saved analyses yet.</p>
+              ) : (
+                <ul className="history-list">
+                  {items.map((item) => (
+                    <li key={item.id}>
+                      <button
+                        type="button"
+                        className="history-item"
+                        onClick={() => void open(item.id)}
+                      >
+                        <span className={`severity-badge ${severityClass(item.severity ?? '')}`}>
+                          {item.severity || 'UNKNOWN'}
+                        </span>
+                        <span className="history-item-text">
+                          <span className="history-item-title">{maskSecrets(item.issueDescription)}</span>
+                          {item.rootCause && (
+                            <span className="history-item-cause">{maskSecrets(item.rootCause)}</span>
+                          )}
+                          <span className="history-meta">
+                            {formatDate(item.createdAt)} · {item.source}
+                            {item.feedback ? ` · ${verdictLabel(item.feedback)}` : ''}
+                          </span>
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
           )}
         </>
       )}
