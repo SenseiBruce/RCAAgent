@@ -195,3 +195,6 @@ jobs:
           working_directory: deploy/terraform
           additional_args: --config-file .tfsec.yml
           soft_fail: false
+          # Authenticates the action's "latest release" lookup; without it the
+          # shared runner IP is often rate-limited and the step fails with a 403.
+          github_token: ${{ github.token }}
