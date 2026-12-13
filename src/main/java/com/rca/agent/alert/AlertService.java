@@ -8,8 +8,13 @@ import com.rca.agent.service.RcaService;
 import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.annotation.PreDestroy;
 import java.io.IOException;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -26,6 +31,10 @@ import org.springframework.stereotype.Service;
  *
  * <p>A webhook stays off until its secret is set. Work is queued on a small bounded pool; when the
  * queue is full the webhook answers 503 so the sender retries later.
+ *
+ * <p>A repeat of an alert that started an analysis within the dedup window (the same failing
+ * commit, or the same Sentry issue) is answered 200 and skipped, so a re-run or an alert that fires
+ * every few minutes doesn't pay for the same analysis again. A failed analysis doesn't count.
  */
 @Service
 public class AlertService {
@@ -45,6 +54,10 @@ public class AlertService {
   private final ExecutorService executor;
   private final MeterRegistry meterRegistry;
   private final ObjectMapper mapper = new ObjectMapper();
+  private final Clock clock;
+
+  /** When each fingerprint last started an analysis. */
+  private final Map<String, Instant> recent = new ConcurrentHashMap<>();
 
   @Autowired
   public AlertService(
@@ -63,6 +76,18 @@ public class AlertService {
       SlackNotifier slack,
       MeterRegistry meterRegistry,
       ExecutorService executor) {
+    this(properties, rcaService, logFetcher, slack, meterRegistry, executor, Clock.systemUTC());
+  }
+
+  AlertService(
+      RcaProperties properties,
+      RcaService rcaService,
+      GitHubActionsLogFetcher logFetcher,
+      SlackNotifier slack,
+      MeterRegistry meterRegistry,
+      ExecutorService executor,
+      Clock clock) {
+    this.clock = clock;
     this.properties = properties;
     this.rcaService = rcaService;
     this.logFetcher = logFetcher;
@@ -180,9 +205,25 @@ public class AlertService {
   }
 
   private WebhookResult submit(AlertEvent event) {
+    Instant now = clock.instant();
+    Optional<Instant> earlier = claim(event.fingerprint(), now);
+    if (earlier.isPresent()) {
+      log.info("Skipped repeat {} alert: {}", event.source(), event.issueDescription());
+      return count(
+          event.source(),
+          "duplicate",
+          new WebhookResult(
+              200,
+              Map.of(
+                  "status",
+                  "duplicate",
+                  "reason",
+                  "The same alert started an analysis at " + earlier.get() + "; skipped")));
+    }
     try {
-      executor.execute(() -> process(event));
+      executor.execute(() -> process(event, now));
     } catch (RejectedExecutionException e) {
+      release(event.fingerprint(), now);
       log.warn("Alert queue is full; rejecting {} alert", event.source());
       return count(
           event.source(),
@@ -193,7 +234,38 @@ public class AlertService {
     return count(event.source(), "accepted", WebhookResult.accepted(event.source()));
   }
 
-  void process(AlertEvent event) {
+  /**
+   * Records that this alert starts an analysis now, unless it already started one within the
+   * window.
+   *
+   * @return when the earlier analysis started, if this alert is a repeat
+   */
+  private Optional<Instant> claim(String fingerprint, Instant now) {
+    Duration window = properties.getAlerts().getDedupWindow();
+    if (fingerprint == null || window == null || window.isZero() || window.isNegative()) {
+      return Optional.empty();
+    }
+    Instant cutoff = now.minus(window);
+    recent.values().removeIf(started -> !started.isAfter(cutoff));
+    Instant[] earlier = new Instant[1];
+    recent.compute(
+        fingerprint,
+        (key, started) -> {
+          if (started != null && started.isAfter(cutoff)) {
+            earlier[0] = started;
+            return started;
+          }
+          return now;
+        });
+    return Optional.ofNullable(earlier[0]);
+  }
+
+  /** Lets the next copy of this alert through, because this one did not finish an analysis. */
+  private void release(String fingerprint, Instant started) {
+    if (fingerprint != null && started != null) recent.remove(fingerprint, started);
+  }
+
+  private void process(AlertEvent event, Instant started) {
     try {
       String extraLogs =
           event.workflowRun() == null ? null : logFetcher.fetchFailedJobLogs(event.workflowRun());
@@ -201,6 +273,7 @@ public class AlertService {
       log.info("Alert analysis {} finished for {}", result.analysisId(), event.source());
       slack.notifyResult(event, result);
     } catch (RuntimeException e) {
+      release(event.fingerprint(), started);
       log.error("Alert analysis failed for {}", event.source(), e);
       slack.notifyFailure(
           event, e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());

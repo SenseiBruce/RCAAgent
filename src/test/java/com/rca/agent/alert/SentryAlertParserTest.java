@@ -132,6 +132,24 @@ class SentryAlertParserTest {
     assertThat(event.logContent())
         .isEqualTo("2026-12-13T08:00:00Z ERROR TypeError: x is undefined");
     assertThat(event.link()).isEqualTo("https://acme.sentry.io/issues/7/");
+    assertThat(event.fingerprint()).isEqualTo("sentry|TypeError: x is undefined|checkout.js");
+  }
+
+  @Test
+  void issueId_identifiesRepeats() throws Exception {
+    String fromRule =
+        """
+        {"data":{"event":{"title":"Slow query","issue_id":"4242","datetime":"2026-12-13T10:00:00Z"}}}
+        """;
+    String newIssue =
+        """
+        {"action":"created","data":{"issue":{"id":"4242","title":"Slow query (renamed)"}}}
+        """;
+    AlertEvent first =
+        SentryAlertParser.parse("event_alert", json(fromRule), null, null).orElseThrow();
+    AlertEvent second = SentryAlertParser.parse("issue", json(newIssue), null, null).orElseThrow();
+    assertThat(first.fingerprint()).isEqualTo("sentry|issue|4242");
+    assertThat(second.fingerprint()).isEqualTo(first.fingerprint());
   }
 
   @Test
