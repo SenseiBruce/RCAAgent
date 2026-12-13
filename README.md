@@ -116,8 +116,11 @@ Machine-readable schema: [docs/openapi.yaml](docs/openapi.yaml). Request bodies 
 | Method | Path | Description |
 |--------|------|-------------|
 | `POST` | `/api/v1/rca/analyze` | Root cause analysis (`issueDescription` required) |
-| `GET` | `/api/v1/rca/analyses` | Saved analyses, newest first (`q`, `severity`, `limit`) |
+| `GET` | `/api/v1/rca/analyses` | Saved analyses, newest first (`q`, `severity`, `feedback`, `limit`) |
+| `GET` | `/api/v1/rca/analyses/stats` | How many analyses were reviewed and how many were right |
 | `GET` | `/api/v1/rca/analyses/{id}` | One saved analysis in full |
+| `PUT` | `/api/v1/rca/analyses/{id}/feedback` | Review an analysis (`verdict`: `CORRECT`, `PARTIAL` or `WRONG`, optional `note`) |
+| `DELETE` | `/api/v1/rca/analyses/{id}/feedback` | Remove an analysis's review |
 | `POST` | `/api/v1/rca/webhooks/github` | GitHub `workflow_run` webhook; failed runs start an analysis |
 | `POST` | `/api/v1/rca/webhooks/sentry` | Sentry alert-rule and new-issue webhook |
 | `GET` | `/api/v1/rca/eval/cases` | Evaluation cases (needs `RCA_EVAL_ENABLED=true`) |
@@ -144,6 +147,21 @@ Every analysis from `/analyze` and from chat is saved, and the response carries 
 curl -s 'http://localhost:8080/api/v1/rca/analyses?q=login&severity=HIGH&limit=10'
 curl -s http://localhost:8080/api/v1/rca/analyses/<analysisId>
 ```
+
+### Reviewing analyses
+
+Mark whether an analysis found the real root cause, so you can see how often the agent is right and find the ones it got wrong. A review is a verdict (`CORRECT`, `PARTIAL` or `WRONG`) and an optional note of up to 2000 characters, such as what the cause turned out to be. A new review replaces the old one, and it is saved with the analysis (on disk too when `RCA_HISTORY_DIR` is set).
+
+```bash
+curl -s -X PUT http://localhost:8080/api/v1/rca/analyses/<analysisId>/feedback \
+  -H 'Content-Type: application/json' \
+  -d '{"verdict":"WRONG","note":"It was the Redis eviction policy, not the deploy"}'
+curl -s 'http://localhost:8080/api/v1/rca/analyses?feedback=wrong'     # or correct, partial, reviewed, none
+curl -s http://localhost:8080/api/v1/rca/analyses/stats
+# {"total":42,"reviewed":10,"correct":6,"partial":2,"wrong":2,"accuracy":0.7}
+```
+
+`accuracy` counts a partly correct analysis as half right, and is `null` until something is reviewed. Wrong analyses with a note are good candidates for new evaluation cases.
 
 ### Alert webhooks
 
