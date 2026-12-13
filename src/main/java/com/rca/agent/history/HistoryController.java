@@ -1,7 +1,11 @@
 package com.rca.agent.history;
 
 import jakarta.validation.Valid;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -22,6 +26,7 @@ import org.springframework.web.bind.annotation.RestController;
  *       those were right
  *   <li>{@code GET /api/v1/rca/analyses/{id}} — one saved analysis in full
  *   <li>{@code GET /api/v1/rca/analyses/{id}/similar} — saved analyses that read like it
+ *   <li>{@code GET /api/v1/rca/analyses/{id}/postmortem} — a Markdown postmortem draft
  *   <li>{@code PUT /api/v1/rca/analyses/{id}/feedback} — review an analysis
  *   <li>{@code DELETE /api/v1/rca/analyses/{id}/feedback} — remove its review
  * </ul>
@@ -29,6 +34,10 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/rca/analyses")
 public class HistoryController {
+
+  private static final MediaType MARKDOWN =
+      new MediaType("text", "markdown", StandardCharsets.UTF_8);
+  private static final int POSTMORTEM_SIMILAR = 3;
 
   private final AnalysisHistoryService history;
 
@@ -88,6 +97,28 @@ public class HistoryController {
       @PathVariable String id, @RequestParam(defaultValue = "5") int limit) {
     return ResponseEntity.ok(
         history.similarTo(id, limit).orElseThrow(() -> new AnalysisNotFoundException(id)));
+  }
+
+  /**
+   * Returns a Markdown postmortem draft of a saved analysis, with up to three similar past
+   * incidents.
+   *
+   * @param id the analysis id
+   * @param download when {@code true}, ask the browser to save it as a file
+   * @return the postmortem as {@code text/markdown}
+   */
+  @GetMapping("/{id}/postmortem")
+  public ResponseEntity<String> postmortem(
+      @PathVariable String id, @RequestParam(defaultValue = "false") boolean download) {
+    AnalysisRecord record = history.find(id).orElseThrow(() -> new AnalysisNotFoundException(id));
+    List<SimilarAnalysis> similar = history.similarTo(id, POSTMORTEM_SIMILAR).orElse(List.of());
+    ResponseEntity.BodyBuilder response = ResponseEntity.ok().contentType(MARKDOWN);
+    if (download) {
+      ContentDisposition disposition =
+          ContentDisposition.attachment().filename(PostmortemRenderer.fileName(record)).build();
+      response.header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString());
+    }
+    return response.body(PostmortemRenderer.render(record, similar));
   }
 
   /**

@@ -121,6 +121,7 @@ Machine-readable schema: [docs/openapi.yaml](docs/openapi.yaml). Request bodies 
 | `GET` | `/api/v1/rca/analyses/stats` | How many analyses were reviewed and how many were right |
 | `GET` | `/api/v1/rca/analyses/{id}` | One saved analysis in full |
 | `GET` | `/api/v1/rca/analyses/{id}/similar` | Saved analyses that read like this one (`limit`, default 5) |
+| `GET` | `/api/v1/rca/analyses/{id}/postmortem` | A Markdown postmortem draft (`download=true` to save it as a file) |
 | `PUT` | `/api/v1/rca/analyses/{id}/feedback` | Review an analysis (`verdict`: `CORRECT`, `PARTIAL` or `WRONG`, optional `note`) |
 | `DELETE` | `/api/v1/rca/analyses/{id}/feedback` | Remove an analysis's review |
 | `POST` | `/api/v1/rca/webhooks/github` | GitHub `workflow_run` webhook; failed runs start an analysis |
@@ -175,6 +176,14 @@ curl -s 'http://localhost:8080/api/v1/rca/analyses/<analysisId>/similar?limit=3'
 ```
 
 New analyses learn from reviewed ones. When an analysis from `/analyze`, chat or an alert webhook starts, up to 3 reviewed past analyses that score at least 0.2 against its issue description and log summary are added to the prompt, with the root cause each one gave, its verdict and the reviewer's note. The model is told to treat them as hints and check them against the evidence. Unreviewed analyses are never added, evaluation runs never use them, and `RCA_PAST_INCIDENTS_IN_PROMPT=false` turns this off. A custom prompt set with `RCA_PROMPT_PATH` gets them through a `{{pastIncidents}}` placeholder.
+
+### Postmortem drafts
+
+`GET /api/v1/rca/analyses/{id}/postmortem` turns a saved analysis into a Markdown postmortem you can paste into a doc, wiki or ticket: a summary table (severity, time, source, repository, review), what happened, the root cause, the log evidence, related commits, the code at the error locations, the recommendations as an action-item checklist, the review note and up to 3 similar past incidents. Issue text, root causes, recommendations and notes are escaped, so Markdown inside them shows as plain text and can't add headings, links or action items of its own. Add `download=true` to get it as `rca-<id>.md`. It is a draft: read it before you share it.
+
+```bash
+curl -s -OJ 'http://localhost:8080/api/v1/rca/analyses/<analysisId>/postmortem?download=true'
+```
 
 ### Alert webhooks
 

@@ -122,6 +122,31 @@ paths:
                   $ref: "#/components/schemas/SimilarAnalysis"
         "404":
           description: Unknown id
+  /api/v1/rca/analyses/{id}/postmortem:
+    get:
+      summary: A Markdown postmortem draft of a saved analysis
+      description: Includes up to 3 similar past incidents. GitHub tokens were already masked when the analysis was saved.
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - in: query
+          name: download
+          description: When true, the response asks the browser to save it as rca-<id>.md
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: The postmortem
+          content:
+            text/markdown:
+              schema:
+                type: string
+        "404":
+          description: Unknown id
   /api/v1/rca/analyses/{id}/feedback:
     parameters:
       - in: path
