@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- Web app "Past analyses" panel: search saved analyses by text and severity and open any one in full
+
 ### Fixed
 
 - Chat no longer stores GitHub PATs in history or sends them to the LLM
