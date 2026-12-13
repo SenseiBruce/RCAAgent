@@ -8,9 +8,12 @@ import com.rca.agent.config.RcaProperties;
 import com.rca.agent.model.RcaResponse.GitChange;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import org.eclipse.jgit.api.Git;
+import org.eclipse.jgit.lib.PersonIdent;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -233,18 +236,27 @@ class GitAnalyzerServiceTest {
     try (Git git = initRepo()) {
       Files.writeString(tempDir.resolve("file.txt"), "first");
       git.add().addFilepattern(".").call();
-      git.commit().setMessage("old commit").call();
-
-      // Sleep to ensure timestamp difference
-      Thread.sleep(1100);
+      // Git stores commit times in whole seconds, so give each commit a fixed
+      // time well apart from the window edges instead of relying on the clock.
+      Instant now = Instant.now();
+      PersonIdent oldIdent =
+          new PersonIdent(
+              "Test User", "test@example.com", now.minus(Duration.ofHours(2)), ZoneOffset.UTC);
+      git.commit().setMessage("old commit").setAuthor(oldIdent).setCommitter(oldIdent).call();
 
       Files.writeString(tempDir.resolve("file.txt"), "second");
       git.add().addFilepattern(".").call();
-      git.commit().setMessage("recent commit").call();
+      PersonIdent recentIdent =
+          new PersonIdent(
+              "Test User", "test@example.com", now.minus(Duration.ofMinutes(5)), ZoneOffset.UTC);
+      git.commit()
+          .setMessage("recent commit")
+          .setAuthor(recentIdent)
+          .setCommitter(recentIdent)
+          .call();
 
-      // Window that only covers "now" (last 1 second)
-      Instant now = Instant.now();
-      TimeRange narrowWindow = new TimeRange(now.minusSeconds(1), now);
+      // Window that covers the last hour: only the recent commit falls inside it
+      TimeRange narrowWindow = new TimeRange(now.minus(Duration.ofHours(1)), now);
 
       List<GitChange> filtered = service.getRecentCommits(tempDir.toString(), "main", narrowWindow);
 
