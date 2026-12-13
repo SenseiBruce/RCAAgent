@@ -49,6 +49,10 @@ rca:
       secret: ${SENTRY_WEBHOOK_SECRET:}
       repo-url: ${SENTRY_REPO_URL:}
       branch: ${SENTRY_REPO_BRANCH:}
+    alertmanager:
+      token: ${ALERTMANAGER_WEBHOOK_TOKEN:}
+      repo-url: ${ALERTMANAGER_REPO_URL:}
+      branch: ${ALERTMANAGER_REPO_BRANCH:}
     slack:
       webhook-url: ${SLACK_WEBHOOK_URL:}
 

@@ -253,6 +253,36 @@ paths:
           description: Body too large
         "503":
           description: Too many alerts queued; retry later
+  /api/v1/rca/webhooks/alertmanager:
+    post:
+      summary: Prometheus Alertmanager webhook
+      description: A firing alert group starts one analysis in the background; resolved groups are ignored. Off until ALERTMANAGER_WEBHOOK_TOKEN is set.
+      parameters:
+        - in: header
+          name: Authorization
+          description: "Bearer <ALERTMANAGER_WEBHOOK_TOKEN>"
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "202":
+          description: Analysis queued
+        "200":
+          description: Group resolved, or a repeat of a recent alert (`status` is `duplicate`)
+        "400":
+          description: Empty or malformed body
+        "401":
+          description: Bearer token does not match
+        "404":
+          description: Webhook not enabled
+        "413":
+          description: Body too large
+        "503":
+          description: Too many alerts queued; retry later
   /api/v1/rca/eval/cases:
     get:
       summary: List evaluation cases (needs RCA_EVAL_ENABLED=true)
