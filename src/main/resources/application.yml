@@ -31,6 +31,10 @@ rca:
     enabled: ${RCA_HISTORY_ENABLED:true}
     dir: ${RCA_HISTORY_DIR:}
     max-entries: ${RCA_HISTORY_MAX_ENTRIES:500}
+  eval:
+    enabled: ${RCA_EVAL_ENABLED:false}
+    dir: ${RCA_EVAL_DIR:}
+    pass-threshold: ${RCA_EVAL_PASS_THRESHOLD:0.7}
   alerts:
     workers: ${RCA_ALERTS_WORKERS:2}
     queue-capacity: ${RCA_ALERTS_QUEUE_CAPACITY:20}

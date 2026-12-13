@@ -1,0 +1,18 @@
+{
+  "id": "downstream-timeout-payments",
+  "title": "Payments fail with timeouts to the card processor",
+  "issueDescription": "Card payments are failing intermittently. Our provider's status page shows degraded performance.",
+  "logContent": "2026-11-09T10:20:31Z WARN  [pay-1] c.a.payments.ProcessorClient - POST /v2/charges took 9800ms\n2026-11-09T10:20:41Z ERROR [pay-1] c.a.payments.ProcessorClient - Charge request failed\njava.net.SocketTimeoutException: Read timed out\n    at com.acme.payments.ProcessorClient.charge(ProcessorClient.java:112)\n2026-11-09T10:20:41Z WARN  [pay-1] c.a.payments.PaymentService - No retry configured for charge; marking payment FAILED\n2026-11-09T10:21:02Z ERROR [pay-4] c.a.payments.ProcessorClient - Charge request failed: java.net.SocketTimeoutException: Read timed out",
+  "expected": {
+    "severities": [
+      "HIGH",
+      "CRITICAL"
+    ],
+    "rootCauseKeywords": [
+      "timeout|timed out",
+      "processor|provider|downstream|third-party|third party|upstream",
+      "retry|retries"
+    ],
+    "minRecommendations": 1
+  }
+}

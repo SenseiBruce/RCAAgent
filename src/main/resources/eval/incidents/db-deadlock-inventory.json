@@ -1,0 +1,17 @@
+{
+  "id": "db-deadlock-inventory",
+  "title": "Orders intermittently fail with deadlock errors",
+  "issueDescription": "Around 2% of orders fail with a database error since we added the reservation feature.",
+  "logContent": "2026-11-14T16:30:12Z ERROR [http-nio-8080-exec-7] c.a.orders.OrderService - Order 88121 failed\norg.springframework.dao.CannotAcquireLockException: could not execute statement; SQL [update inventory set reserved=? where sku=?]\nCaused by: org.postgresql.util.PSQLException: ERROR: deadlock detected\n  Detail: Process 4121 waits for ShareLock on transaction 99812; blocked by process 4188.\n    at com.acme.orders.ReservationService.reserve(ReservationService.java:63)\n2026-11-14T16:30:12Z WARN  [http-nio-8080-exec-7] c.a.orders.ReservationService - Reserving skus in request order: [B-22, A-17]",
+  "expected": {
+    "severities": [
+      "MEDIUM",
+      "HIGH"
+    ],
+    "rootCauseKeywords": [
+      "deadlock",
+      "lock|order of|ordering|same order|sort"
+    ],
+    "minRecommendations": 1
+  }
+}

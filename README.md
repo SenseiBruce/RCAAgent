@@ -104,6 +104,9 @@ See [`.env.example`](.env.example) for every environment variable. Common values
 | `SENTRY_WEBHOOK_SECRET` | Turns on the Sentry webhook; the Sentry integration's client secret | empty (off) |
 | `SENTRY_REPO_URL` / `SENTRY_REPO_BRANCH` | Repository and branch to analyze for Sentry alerts | `GIT_REPO_URL`, default branch |
 | `SLACK_WEBHOOK_URL` | Slack incoming webhook (https) that receives each alert's result | empty (off) |
+| `RCA_EVAL_ENABLED` | Turn on the evaluation API (each case is a real LLM call) | `false` |
+| `RCA_EVAL_DIR` | Directory with extra evaluation cases (`*.json`) | empty |
+| `RCA_EVAL_PASS_THRESHOLD` | Score a case needs to pass (0 to 1) | `0.7` |
 | `VITE_API_PROXY` | Vite dev-server proxy target for the API | `http://localhost:8080` |
 
 ## API
@@ -117,6 +120,8 @@ Machine-readable schema: [docs/openapi.yaml](docs/openapi.yaml). Request bodies 
 | `GET` | `/api/v1/rca/analyses/{id}` | One saved analysis in full |
 | `POST` | `/api/v1/rca/webhooks/github` | GitHub `workflow_run` webhook; failed runs start an analysis |
 | `POST` | `/api/v1/rca/webhooks/sentry` | Sentry alert-rule and new-issue webhook |
+| `GET` | `/api/v1/rca/eval/cases` | Evaluation cases (needs `RCA_EVAL_ENABLED=true`) |
+| `POST` | `/api/v1/rca/eval/runs` | Run the evaluation set and score each answer (optional `caseIds`) |
 | `POST` | `/api/v1/rca/chat` | Conversational RCA |
 | `POST` | `/api/v1/rca/fix` | Generate a fix PR (`X-GitHub-Token` header) |
 | `GET` | `/api/v1/rca/health` | Liveness string |
@@ -148,6 +153,30 @@ Alerts can start an analysis on their own. Each webhook stays off until its secr
 - **Sentry:** create an internal integration with the webhook URL `/api/v1/rca/webhooks/sentry`, turn on "Alert Rule Action" and the issue webhook, and set `SENTRY_WEBHOOK_SECRET` to its client secret. Add the integration as an action on an alert rule. The event's stack trace becomes the log input, so the analysis can open the failing lines in `SENTRY_REPO_URL`.
 
 `rca.alerts.received` (tags `source`, `outcome`) counts deliveries in `/actuator/prometheus`.
+
+### Evaluation set
+
+`src/main/resources/eval/incidents/` holds 10 past-incident cases (connection pool exhaustion, an NPE after deploy, heap OOM, a downstream timeout, a missing secret, a full disk, a DB deadlock, an expired TLS certificate, API rate limiting, and a cache format change). Each has an issue description, logs, and what a correct analysis should say. Run them against your configured LLM to see how well it finds root causes, and to compare providers, models or prompt changes.
+
+```bash
+RCA_EVAL_ENABLED=true ./mvnw spring-boot:run
+curl -s http://localhost:8080/api/v1/rca/eval/cases
+curl -s -X POST http://localhost:8080/api/v1/rca/eval/runs                       # all cases
+curl -s -X POST http://localhost:8080/api/v1/rca/eval/runs \
+  -H 'Content-Type: application/json' -d '{"caseIds":["db-pool-exhausted"]}'    # some cases
+```
+
+Each case scores 0 to 1: half for the share of expected keywords found in the root cause or evidence (an entry like `"pool|hikari"` matches either word), 0.3 for a matching severity, and 0.2 for giving at least `minRecommendations` recommendations. A case passes at `RCA_EVAL_PASS_THRESHOLD`. Runs are not saved to the analysis history. Add your own incidents as JSON files in `RCA_EVAL_DIR` with the same shape:
+
+```json
+{
+  "id": "my-incident",
+  "title": "Short name",
+  "issueDescription": "What was reported",
+  "logContent": "2026-11-03T19:02:41Z ERROR ...",
+  "expected": { "severities": ["HIGH"], "rootCauseKeywords": ["pool|hikari"], "minRecommendations": 1 }
+}
+```
 
 ## Project layout
 

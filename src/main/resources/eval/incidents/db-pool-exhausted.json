@@ -1,0 +1,17 @@
+{
+  "id": "db-pool-exhausted",
+  "title": "Checkout API times out under load",
+  "issueDescription": "Checkout requests started timing out after 30s during the evening traffic peak. Error rate went from 0.1% to 40%.",
+  "logContent": "2026-11-03T19:02:11Z INFO  [http-nio-8080-exec-12] c.a.checkout.CheckoutController - POST /checkout started\n2026-11-03T19:02:41Z WARN  [http-nio-8080-exec-12] com.zaxxer.hikari.pool.HikariPool - HikariPool-1 - Connection is not available, request timed out after 30000ms (total=10, active=10, idle=0, waiting=57)\n2026-11-03T19:02:41Z ERROR [http-nio-8080-exec-12] c.a.checkout.OrderRepository - Could not open JPA EntityManager for transaction\norg.springframework.transaction.CannotCreateTransactionException: Could not open JPA EntityManager for transaction\nCaused by: java.sql.SQLTransientConnectionException: HikariPool-1 - Connection is not available, request timed out after 30000ms\n    at com.acme.checkout.OrderRepository.save(OrderRepository.java:88)\n2026-11-03T19:03:05Z WARN  [http-nio-8080-exec-31] c.a.checkout.InventoryClient - Inventory call took 28412ms while holding transaction",
+  "expected": {
+    "severities": [
+      "HIGH",
+      "CRITICAL"
+    ],
+    "rootCauseKeywords": [
+      "pool|hikari|connections",
+      "exhaust|not available|timed out|timeout"
+    ],
+    "minRecommendations": 1
+  }
+}

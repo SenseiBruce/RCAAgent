@@ -86,6 +86,20 @@ class RcaServiceTest {
   }
 
   @Test
+  void analyzeWithoutSaving_leavesHistoryEmpty() {
+    RcaRequest request = new RcaRequest("Checkout slow", null, null, null, null, null);
+    when(llmProvider.analyze(anyString()))
+        .thenReturn("{\"rootCause\":\"missing index\",\"severity\":\"LOW\"}");
+    when(llmProvider.name()).thenReturn("test");
+
+    RcaResponse response = rcaService.analyzeWithoutSaving(request);
+
+    assertThat(response.rootCause()).isEqualTo("missing index");
+    assertThat(response.analysisId()).isNull();
+    assertThat(history.search(null, null, 10)).isEmpty();
+  }
+
+  @Test
   void analyze_savesResultToHistoryWithSource() {
     RcaRequest request = new RcaRequest("Checkout slow", null, null, null, null, null);
     when(llmProvider.analyze(anyString()))

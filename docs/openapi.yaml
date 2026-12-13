@@ -148,6 +148,51 @@ paths:
           description: Body too large
         "503":
           description: Too many alerts queued; retry later
+  /api/v1/rca/eval/cases:
+    get:
+      summary: List evaluation cases (needs RCA_EVAL_ENABLED=true)
+      responses:
+        "200":
+          description: Cases without their logs
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id: { type: string }
+                    title: { type: string }
+                    expectedSeverities:
+                      type: array
+                      items: { type: string }
+        "404":
+          description: Evaluation API is turned off
+  /api/v1/rca/eval/runs:
+    post:
+      summary: Run the evaluation set and score each answer
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                caseIds:
+                  type: array
+                  items: { type: string }
+                  description: Cases to run; omit to run all
+      responses:
+        "200":
+          description: Scored report
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EvalReport"
+        "400":
+          description: Unknown case id
+        "404":
+          description: Evaluation API is turned off
   /api/v1/rca/chat:
     post:
       summary: Conversational RCA
@@ -184,6 +229,31 @@ paths:
           description: Validation failed
 components:
   schemas:
+    EvalReport:
+      type: object
+      properties:
+        provider: { type: string }
+        startedAt: { type: string, format: date-time }
+        passThreshold: { type: number }
+        total: { type: integer }
+        passed: { type: integer }
+        averageScore: { type: number }
+        results:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              title: { type: string }
+              passed: { type: boolean }
+              score: { type: number }
+              severityMatched: { type: boolean }
+              matchedKeywords: { type: array, items: { type: string } }
+              missingKeywords: { type: array, items: { type: string } }
+              actualSeverity: { type: string, nullable: true }
+              rootCause: { type: string, nullable: true }
+              error: { type: string, nullable: true }
+              durationMs: { type: integer }
     RcaResponse:
       type: object
       properties:

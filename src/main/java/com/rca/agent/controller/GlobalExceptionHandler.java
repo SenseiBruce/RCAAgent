@@ -1,5 +1,7 @@
 package com.rca.agent.controller;
 
+import com.rca.agent.eval.EvalDisabledException;
+import com.rca.agent.eval.UnknownEvalCaseException;
 import com.rca.agent.fix.AutoFixException;
 import com.rca.agent.history.AnalysisNotFoundException;
 import com.rca.agent.service.RcaException;
@@ -92,6 +94,18 @@ public class GlobalExceptionHandler {
   public ResponseEntity<Map<String, Object>> handleAnalysisNotFound(AnalysisNotFoundException ex) {
     return ResponseEntity.status(HttpStatus.NOT_FOUND)
         .body(errorBody(ex.getMessage(), "AnalysisNotFound"));
+  }
+
+  @ExceptionHandler(EvalDisabledException.class)
+  public ResponseEntity<Map<String, Object>> handleEvalDisabled(EvalDisabledException ex) {
+    return ResponseEntity.status(HttpStatus.NOT_FOUND)
+        .body(errorBody(ex.getMessage(), "EvalDisabled"));
+  }
+
+  @ExceptionHandler(UnknownEvalCaseException.class)
+  public ResponseEntity<Map<String, Object>> handleUnknownEvalCase(UnknownEvalCaseException ex) {
+    return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+        .body(errorBody(ex.getMessage(), "UnknownEvalCase"));
   }
 
   @ExceptionHandler(org.springframework.web.servlet.resource.NoResourceFoundException.class)

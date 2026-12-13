@@ -1,0 +1,18 @@
+{
+  "id": "rate-limit-429",
+  "title": "Sync job stops partway with 429 errors",
+  "issueDescription": "The nightly CRM sync stops after about 1,000 records and leaves the rest unsynced.",
+  "logContent": "2026-11-16T02:00:00Z INFO  [crm-sync] c.a.crm.SyncJob - Syncing 5400 contacts\n2026-11-16T02:01:12Z WARN  [crm-sync] c.a.crm.CrmClient - HTTP 429 Too Many Requests, Retry-After: 60\n2026-11-16T02:01:12Z ERROR [crm-sync] c.a.crm.SyncJob - Sync aborted after 1003 contacts\ncom.acme.crm.CrmApiException: 429 Too Many Requests\n    at com.acme.crm.CrmClient.upsert(CrmClient.java:91)\n2026-11-16T02:01:12Z WARN  [crm-sync] c.a.crm.SyncJob - Job does not resume; next run tomorrow 02:00",
+  "expected": {
+    "severities": [
+      "MEDIUM",
+      "LOW",
+      "HIGH"
+    ],
+    "rootCauseKeywords": [
+      "rate limit|429|too many requests",
+      "retry-after|backoff|back off|throttl|retry"
+    ],
+    "minRecommendations": 1
+  }
+}
