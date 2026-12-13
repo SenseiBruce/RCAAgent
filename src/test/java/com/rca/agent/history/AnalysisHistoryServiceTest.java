@@ -211,6 +211,19 @@ class AnalysisHistoryServiceTest {
   }
 
   @Test
+  void unwritableDirectory_keepsAnalysisInMemory() throws Exception {
+    Path notADir = tempDir.resolve("file-not-dir");
+    Files.writeString(notADir, "x");
+    AnalysisHistoryService history =
+        new AnalysisHistoryService(props(notADir.toString(), 10), Clock.systemUTC());
+
+    RcaResponse saved = history.save(request("x"), response("y", "LOW"), "api");
+
+    assertThat(history.find(saved.analysisId())).isPresent();
+    assertThat(Files.readString(notADir)).isEqualTo("x");
+  }
+
+  @Test
   void find_unknownOrNullId_isEmpty() {
     AnalysisHistoryService history = new AnalysisHistoryService(props(null, 10), Clock.systemUTC());
 

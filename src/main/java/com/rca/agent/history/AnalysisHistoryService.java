@@ -9,6 +9,7 @@ import com.rca.agent.config.RcaProperties.HistoryProperties;
 import com.rca.agent.model.RcaRequest;
 import com.rca.agent.model.RcaResponse;
 import java.io.IOException;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -185,9 +186,25 @@ public class AnalysisHistoryService {
       Path target = dir.resolve(record.id() + SUFFIX);
       Path tmp = dir.resolve(record.id() + SUFFIX + ".tmp");
       mapper.writeValue(tmp.toFile(), record);
-      Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+      try {
+        Files.move(
+            tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+      } catch (AtomicMoveNotSupportedException e) {
+        // Some filesystems (for example some network mounts) can't move atomically.
+        Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
+      }
     } catch (IOException e) {
-      log.warn("Could not write analysis {} to {}: {}", record.id(), dir, e.getMessage());
+      // The analysis stays available in memory until restart; only the file copy is missing.
+      log.error(
+          "Could not write analysis {} to {}; it will not survive a restart: {}",
+          record.id(),
+          dir,
+          e.getMessage());
+      try {
+        Files.deleteIfExists(dir.resolve(record.id() + SUFFIX + ".tmp"));
+      } catch (IOException ignored) {
+        // Nothing more to clean up.
+      }
     }
   }
 
