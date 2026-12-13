@@ -102,20 +102,60 @@ public class GitHubActionsLogFetcher {
     }
   }
 
+  /**
+   * Reads one workflow run from the GitHub API. Works without {@code GITHUB_TOKEN} for public
+   * repositories.
+   *
+   * @param repoFullName {@code owner/name}
+   * @param runId the run id
+   * @return the run as GitHub returns it
+   * @throws GitHubApiException when GitHub answers with an error status
+   * @throws IOException when GitHub can't be reached
+   * @throws InterruptedException when the thread is interrupted while waiting
+   */
+  public JsonNode fetchRun(String repoFullName, long runId)
+      throws IOException, InterruptedException {
+    String base = stripSlash(properties.getAlerts().getGithub().getApiUrl());
+    return mapper.readTree(
+        get(
+            base + "/repos/" + repoFullName + "/actions/runs/" + runId,
+            properties.getGit().getGithubToken()));
+  }
+
   private String get(String url, String token) throws IOException, InterruptedException {
-    HttpRequest request =
+    HttpRequest.Builder builder =
         HttpRequest.newBuilder(URI.create(url))
             .timeout(TIMEOUT)
             .header("Accept", "application/vnd.github+json")
-            .header("Authorization", "Bearer " + token)
             .header("X-GitHub-Api-Version", "2022-11-28")
-            .GET()
-            .build();
-    HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
+            .GET();
+    if (token != null && !token.isBlank()) builder.header("Authorization", "Bearer " + token);
+    HttpResponse<String> response =
+        http.send(builder.build(), HttpResponse.BodyHandlers.ofString());
     if (response.statusCode() / 100 != 2) {
-      throw new IOException("GitHub API returned " + response.statusCode());
+      throw new GitHubApiException(response.statusCode());
     }
     return response.body();
+  }
+
+  /** GitHub answered a call with an error status. */
+  public static final class GitHubApiException extends IOException {
+
+    private final int status;
+
+    GitHubApiException(int status) {
+      super("GitHub API returned " + status);
+      this.status = status;
+    }
+
+    /**
+     * Returns the HTTP status GitHub answered with.
+     *
+     * @return the status code
+     */
+    public int status() {
+      return status;
+    }
   }
 
   static String tail(String text, int maxLines) {

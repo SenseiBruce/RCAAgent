@@ -30,6 +30,41 @@ paths:
                 $ref: "#/components/schemas/RcaResponse"
         "400":
           description: Validation failed (`issueDescription` blank)
+  /api/v1/rca/analyze/github-run:
+    post:
+      summary: Analyze a failed GitHub Actions run from its link
+      description: >-
+        Reads the run from GitHub (`GITHUB_TOKEN` is needed for private repositories and for job
+        logs), then analyzes it the way the GitHub webhook does: the tail of each failed job's log,
+        the run's repository and branch, and commits from the 24 hours before it. The link must
+        point at the GitHub that `GITHUB_API_URL` belongs to.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [runUrl]
+              properties:
+                runUrl:
+                  type: string
+                  maxLength: 500
+                  example: https://github.com/acme/shop/actions/runs/123456789
+      responses:
+        "200":
+          description: Analysis result, saved to history with source `github-actions`
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcaResponse"
+        "400":
+          description: The link is blank or isn't a run on the configured GitHub
+        "404":
+          description: "`RunNotFound`: GitHub has no such run, or it can't be read with the token"
+        "409":
+          description: "`RunNotFinished` or `RunDidNotFail`: the run is still going or didn't fail"
+        "502":
+          description: "`GitHubError`: GitHub could not be reached or answered with an error"
   /api/v1/rca/analyses:
     get:
       summary: List saved analyses, newest first
