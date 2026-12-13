@@ -167,6 +167,30 @@ class EvalServiceTest {
   }
 
   @Test
+  void run_isSavedAndComparedWithThePreviousRun() {
+    when(rcaService.analyzeWithoutSaving(any()))
+        .thenReturn(answer("pool exhausted"))
+        .thenReturn(answer("something else"));
+    EvalService service = service(List.of(evalCase("a", "pool")));
+
+    EvalReport first = service.run(null);
+    EvalReport second = service.run(null);
+
+    assertThat(first.id()).isNotBlank();
+    assertThat(first.comparison()).isNull();
+    assertThat(second.comparison().previousRunId()).isEqualTo(first.id());
+    assertThat(second.comparison().newlyFailing()).containsExactly("a");
+    assertThat(service.runs()).extracting(EvalReport::id).containsExactly(second.id(), first.id());
+    assertThat(service.runById(first.id())).isEqualTo(first);
+    org.assertj.core.api.Assertions.assertThatThrownBy(
+            () -> service.runById(java.util.UUID.randomUUID().toString()))
+        .isInstanceOf(EvalRunNotFoundException.class);
+    properties.setEnabled(false);
+    org.assertj.core.api.Assertions.assertThatThrownBy(service::runs)
+        .isInstanceOf(EvalDisabledException.class);
+  }
+
+  @Test
   void springConstructor_loadsBundledCases() {
     RcaProperties rcaProperties = new RcaProperties();
 

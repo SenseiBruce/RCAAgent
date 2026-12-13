@@ -108,6 +108,7 @@ See [`.env.example`](.env.example) for every environment variable. Common values
 | `RCA_EVAL_ENABLED` | Turn on the evaluation API (each case is a real LLM call) | `false` |
 | `RCA_EVAL_DIR` | Directory with extra evaluation cases (`*.json`) | empty |
 | `RCA_EVAL_PASS_THRESHOLD` | Score a case needs to pass (0 to 1) | `0.7` |
+| `RCA_EVAL_RESULTS_DIR` | Directory that keeps evaluation runs across restarts | empty (memory only) |
 | `VITE_API_PROXY` | Vite dev-server proxy target for the API | `http://localhost:8080` |
 
 ## API
@@ -127,6 +128,7 @@ Machine-readable schema: [docs/openapi.yaml](docs/openapi.yaml). Request bodies 
 | `POST` | `/api/v1/rca/webhooks/github` | GitHub `workflow_run` webhook; failed runs start an analysis |
 | `POST` | `/api/v1/rca/webhooks/sentry` | Sentry alert-rule and new-issue webhook |
 | `GET` | `/api/v1/rca/eval/cases` | Evaluation cases (needs `RCA_EVAL_ENABLED=true`) |
+| `GET` | `/api/v1/rca/eval/runs` | Earlier evaluation runs, newest first, and what got worse in each |
 | `POST` | `/api/v1/rca/eval/runs` | Run the evaluation set and score each answer (optional `caseIds`) |
 | `POST` | `/api/v1/rca/chat` | Conversational RCA |
 | `POST` | `/api/v1/rca/fix` | Generate a fix PR (`X-GitHub-Token` header) |
@@ -208,7 +210,17 @@ curl -s -X POST http://localhost:8080/api/v1/rca/eval/runs \
   -H 'Content-Type: application/json' -d '{"caseIds":["db-pool-exhausted"]}'    # some cases
 ```
 
-Each case scores 0 to 1: half for the share of expected keywords found in the root cause or evidence (an entry like `"pool|hikari"` matches either word), 0.3 for a matching severity, and 0.2 for giving at least `minRecommendations` recommendations. A case passes at `RCA_EVAL_PASS_THRESHOLD`. Runs are not saved to the analysis history. Only one run happens at a time; a second request while one is running gets `409 EvalRunning`. The eval API has no authentication of its own, so turn it on only where untrusted clients can't reach it. Add your own incidents as JSON files in `RCA_EVAL_DIR` with the same shape:
+Each case scores 0 to 1: half for the share of expected keywords found in the root cause or evidence (an entry like `"pool|hikari"` matches either word), 0.3 for a matching severity, and 0.2 for giving at least `minRecommendations` recommendations. A case passes at `RCA_EVAL_PASS_THRESHOLD`. Runs are not saved to the analysis history. Only one run happens at a time; a second request while one is running gets `409 EvalRunning`. The eval API has no authentication of its own, so turn it on only where untrusted clients can't reach it. Add your own incidents as JSON files in `RCA_EVAL_DIR` with the same shape (see below).
+
+Each run gets an `id` and is kept, the latest 50 in memory and every one on disk when `RCA_EVAL_RESULTS_DIR` is set. A new run is compared with the previous run of the same provider, over the cases both ran: its `comparison` gives how many passed before and now, the average score before and now, the cases that newly fail or newly pass, and up to 5 cases whose score fell by 0.1 or more. So after a prompt or model change you see straight away which incidents it got worse at.
+
+```bash
+curl -s 'http://localhost:8080/api/v1/rca/eval/runs?limit=5'
+# [{"id":"…","provider":"openai","total":10,"passed":8,"averageScore":0.81,"newlyFailing":["tls-expired"]}, …]
+curl -s http://localhost:8080/api/v1/rca/eval/runs/<id>      # the whole report, with its comparison
+```
+
+A case file looks like this:
 
 ```json
 {

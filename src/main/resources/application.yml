@@ -36,6 +36,7 @@ rca:
     enabled: ${RCA_EVAL_ENABLED:false}
     dir: ${RCA_EVAL_DIR:}
     pass-threshold: ${RCA_EVAL_PASS_THRESHOLD:0.7}
+    results-dir: ${RCA_EVAL_RESULTS_DIR:}
   alerts:
     workers: ${RCA_ALERTS_WORKERS:2}
     queue-capacity: ${RCA_ALERTS_QUEUE_CAPACITY:20}
