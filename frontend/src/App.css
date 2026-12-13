@@ -690,3 +690,52 @@ body {
   margin: 0.25rem 0;
   overflow-wrap: anywhere;
 }
+
+.history-review textarea {
+  width: 100%;
+  box-sizing: border-box;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  padding: 0.4rem 0.6rem;
+  font: inherit;
+  resize: vertical;
+  margin: 0.5rem 0;
+}
+
+.history-verdicts,
+.history-actions {
+  display: flex;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+a.chip-btn {
+  text-decoration: none;
+}
+
+.chip-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.verdict-btn[aria-pressed='true'] {
+  color: var(--text);
+}
+
+.verdict-correct[aria-pressed='true'] {
+  background: var(--green);
+  border-color: var(--green);
+}
+
+.verdict-partial[aria-pressed='true'] {
+  background: var(--purple);
+  border-color: var(--purple);
+}
+
+.verdict-wrong[aria-pressed='true'] {
+  background: var(--red);
+  border-color: var(--red);
+}
