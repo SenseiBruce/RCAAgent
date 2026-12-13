@@ -14,6 +14,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Clock;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -43,6 +45,23 @@ public class AnalysisHistoryService {
   /** Largest page a search returns. */
   public static final int MAX_LIMIT = 100;
 
+  /** Most similar analyses returned for one analysis. */
+  public static final int MAX_SIMILAR = 20;
+
+  /** Lowest score at which a past analysis counts as similar. */
+  public static final double MIN_SIMILARITY = 0.1;
+
+  /** Lowest score at which a reviewed past analysis is added to a new analysis's prompt. */
+  public static final double PROMPT_MIN_SIMILARITY = 0.2;
+
+  /** Most reviewed past analyses added to a new analysis's prompt. */
+  public static final int PROMPT_MAX_INCIDENTS = 3;
+
+  private static final int PROMPT_TEXT_LENGTH = 400;
+  private static final String PAST_INCIDENTS_HEADER =
+      "PAST INCIDENTS REVIEWED BY THE TEAM (they look similar to this issue; use them as hints and"
+          + " check them against the evidence above, do not copy them):\n";
+
   private static final Pattern GITHUB_TOKEN =
       Pattern.compile("\\b(ghp_|gho_|ghs_|ghu_|github_pat_)[A-Za-z0-9_]{8,}\\b");
   private static final Pattern URL_CREDENTIALS = Pattern.compile("(?i)\\b(https?://)[^\\s/@]+@");
@@ -50,6 +69,7 @@ public class AnalysisHistoryService {
   private static final String SUFFIX = ".json";
 
   private final boolean enabled;
+  private final boolean pastIncidentsInPrompt;
   private final int maxEntries;
   private final Path dir;
   private final Clock clock;
@@ -73,6 +93,7 @@ public class AnalysisHistoryService {
    */
   public AnalysisHistoryService(HistoryProperties props, Clock clock) {
     this.enabled = props.isEnabled();
+    this.pastIncidentsInPrompt = props.isPastIncidentsInPrompt();
     this.maxEntries = Math.max(1, props.getMaxEntries());
     this.clock = clock;
     this.dir =
@@ -230,6 +251,150 @@ public class AnalysisHistoryService {
       }
     }
     return FeedbackStats.of(total, correct, partial, wrong);
+  }
+
+  /**
+   * Finds saved analyses that read like the given one: similar issue, root cause, evidence, files
+   * and review notes.
+   *
+   * @param id the analysis to compare against
+   * @param limit most results, clamped to 1..{@value #MAX_SIMILAR}
+   * @return the most similar analyses first, or empty when the id is unknown
+   */
+  public Optional<List<SimilarAnalysis>> similarTo(String id, int limit) {
+    if (id == null) return Optional.empty();
+    List<AnalysisRecord> snapshot = snapshot();
+    Optional<AnalysisRecord> target = snapshot.stream().filter(r -> id.equals(r.id())).findFirst();
+    if (target.isEmpty()) return Optional.empty();
+    int size = Math.clamp(limit, 1, MAX_SIMILAR);
+    List<Match> matches =
+        rank(textOf(target.get()), snapshot, r -> !id.equals(r.id()), size, MIN_SIMILARITY);
+    return Optional.of(
+        matches.stream().map(m -> SimilarAnalysis.of(m.record(), m.score())).toList());
+  }
+
+  /**
+   * Describes reviewed past analyses that look like a new issue, for the analysis prompt. Only
+   * analyses someone has reviewed are used, so the model sees what the team confirmed or corrected.
+   *
+   * @param issueText the new issue's description and log summary
+   * @return a prompt section, or an empty string when nothing similar has been reviewed or the
+   *     feature is off
+   */
+  public String pastIncidentsForPrompt(String issueText) {
+    if (!enabled || !pastIncidentsInPrompt || issueText == null || issueText.isBlank()) return "";
+    List<AnalysisRecord> snapshot = snapshot();
+    List<Match> matches =
+        rank(
+            issueText,
+            snapshot,
+            r -> r.feedback() != null && r.result() != null,
+            PROMPT_MAX_INCIDENTS,
+            PROMPT_MIN_SIMILARITY);
+    if (matches.isEmpty()) return "";
+    StringBuilder sb = new StringBuilder(PAST_INCIDENTS_HEADER);
+    int n = 1;
+    for (Match m : matches) {
+      AnalysisRecord r = m.record();
+      AnalysisFeedback f = r.feedback();
+      sb.append('\n')
+          .append(n++)
+          .append(". Issue (")
+          .append(LocalDate.ofInstant(r.createdAt(), ZoneOffset.UTC))
+          .append("): ")
+          .append(clip(r.issueDescription()))
+          .append("\n   Root cause given: ")
+          .append(clip(r.result().rootCause()))
+          .append("\n   Review: ")
+          .append(describe(f.verdict()));
+      if (f.note() != null) sb.append(". Reviewer's note: ").append(clip(f.note()));
+      sb.append('\n');
+    }
+    return sb.toString();
+  }
+
+  private static String describe(FeedbackVerdict verdict) {
+    return switch (verdict) {
+      case CORRECT -> "confirmed correct";
+      case PARTIAL -> "partly correct";
+      case WRONG -> "marked wrong";
+    };
+  }
+
+  private static String clip(String text) {
+    if (text == null) return "";
+    String flat = text.replaceAll("\\s+", " ").strip();
+    return flat.length() <= PROMPT_TEXT_LENGTH
+        ? flat
+        : flat.substring(0, PROMPT_TEXT_LENGTH - 1) + "…";
+  }
+
+  private record Match(AnalysisRecord record, double score) {}
+
+  /**
+   * Scores candidates against a query text. Word weights come from every analysis in {@code pool},
+   * so words common to most incidents count for little.
+   */
+  private static List<Match> rank(
+      String query,
+      List<AnalysisRecord> pool,
+      Predicate<AnalysisRecord> candidate,
+      int limit,
+      double minScore) {
+    Map<String, Integer> queryTerms = TextSimilarity.terms(query);
+    if (queryTerms.isEmpty()) return List.of();
+    List<Map<String, Integer>> docs = new ArrayList<>();
+    for (AnalysisRecord r : pool) docs.add(TextSimilarity.terms(textOf(r)));
+    List<Map<String, Integer>> withQuery = new ArrayList<>(docs);
+    withQuery.add(queryTerms);
+    Map<String, Double> idf = TextSimilarity.idf(withQuery);
+    List<Match> matches = new ArrayList<>();
+    for (int i = 0; i < pool.size(); i++) {
+      AnalysisRecord r = pool.get(i);
+      if (!candidate.test(r)) continue;
+      double score = TextSimilarity.cosine(queryTerms, docs.get(i), idf);
+      if (score >= minScore) matches.add(new Match(r, score));
+    }
+    return matches.stream()
+        .sorted(
+            Comparator.comparingDouble(Match::score)
+                .reversed()
+                .thenComparing(m -> m.record().createdAt(), Comparator.reverseOrder()))
+        .limit(limit)
+        .toList();
+  }
+
+  private static String textOf(AnalysisRecord r) {
+    StringBuilder sb = new StringBuilder();
+    appendLine(sb, r.issueDescription());
+    if (r.result() != null) {
+      appendLine(sb, r.result().rootCause());
+      if (r.result().evidenceFromLogs() != null) {
+        r.result().evidenceFromLogs().forEach(e -> appendLine(sb, e));
+      }
+      if (r.result().codeSnippets() != null) {
+        r.result().codeSnippets().forEach(c -> appendLine(sb, fileName(c.filePath())));
+      }
+    }
+    if (r.feedback() != null) appendLine(sb, r.feedback().note());
+    return sb.toString();
+  }
+
+  /** Only the file's own name counts, so shared folders like {@code src/main/java} don't. */
+  private static String fileName(String path) {
+    if (path == null) return null;
+    int slash = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
+    return path.substring(slash + 1);
+  }
+
+  private static void appendLine(StringBuilder sb, String text) {
+    if (text != null) sb.append(text).append('\n');
+  }
+
+  private List<AnalysisRecord> snapshot() {
+    synchronized (records) {
+      return new ArrayList<>(records.values());
+    }
   }
 
   private Optional<AnalysisRecord> updateFeedback(String id, AnalysisFeedback feedback) {

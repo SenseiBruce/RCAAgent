@@ -15,6 +15,7 @@ import com.rca.agent.analyzer.log.LogAnalyzerService;
 import com.rca.agent.analyzer.log.LogEntry;
 import com.rca.agent.config.RcaProperties.HistoryProperties;
 import com.rca.agent.history.AnalysisHistoryService;
+import com.rca.agent.history.FeedbackVerdict;
 import com.rca.agent.llm.LlmProvider;
 import com.rca.agent.model.RcaRequest;
 import com.rca.agent.model.RcaResponse;
@@ -23,9 +24,11 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -355,5 +358,33 @@ class RcaServiceTest {
     RcaResponse response = rcaService.analyze(request);
 
     assertThat(response.analyzedAt()).isAfterOrEqualTo(before);
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void analyze_addsReviewedSimilarIncidentsToPrompt_butEvalRunsDoNot() {
+    when(llmProvider.analyze(anyString()))
+        .thenReturn("{\"rootCause\":\"pool too small\",\"severity\":\"HIGH\"}");
+    when(llmProvider.name()).thenReturn("test");
+    RcaResponse past =
+        rcaService.analyze(
+            new RcaRequest("Orders API times out at peak", null, null, null, null, null));
+    history.recordFeedback(past.analysisId(), FeedbackVerdict.CORRECT, "HikariPool max size was 5");
+    RcaRequest again =
+        new RcaRequest(
+            "Orders API times out again, HikariPool pool exhausted", null, null, null, null, null);
+
+    rcaService.analyze(again);
+    rcaService.analyzeWithoutSaving(again);
+
+    ArgumentCaptor<Map<String, String>> vars = ArgumentCaptor.forClass(Map.class);
+    verify(promptService, times(3)).renderRcaPrompt(vars.capture());
+    List<Map<String, String>> calls = vars.getAllValues();
+    assertThat(calls.get(0).get("pastIncidents")).isEmpty();
+    assertThat(calls.get(1).get("pastIncidents"))
+        .startsWith("PAST INCIDENTS REVIEWED BY THE TEAM")
+        .contains("Orders API times out at peak")
+        .contains("HikariPool max size was 5");
+    assertThat(calls.get(2).get("pastIncidents")).isEmpty();
   }
 }

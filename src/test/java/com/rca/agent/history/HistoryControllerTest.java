@@ -250,4 +250,38 @@ class HistoryControllerTest {
         .perform(delete("/api/v1/rca/analyses/missing/feedback"))
         .andExpect(status().isNotFound());
   }
+
+  @Test
+  void similar_returnsMatchesWithScores() throws Exception {
+    when(history.similarTo("id-1", 3))
+        .thenReturn(
+            Optional.of(
+                List.of(
+                    new SimilarAnalysis(
+                        "id-2",
+                        "api",
+                        Instant.parse("2026-12-12T08:00:00Z"),
+                        "Orders time out",
+                        "HIGH",
+                        "Pool too small",
+                        FeedbackVerdict.CORRECT,
+                        0.41))));
+
+    mockMvc
+        .perform(get("/api/v1/rca/analyses/id-1/similar").param("limit", "3"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].id").value("id-2"))
+        .andExpect(jsonPath("$[0].score").value(0.41))
+        .andExpect(jsonPath("$[0].feedback").value("CORRECT"));
+  }
+
+  @Test
+  void similar_unknownId_returns404() throws Exception {
+    when(history.similarTo("missing", 5)).thenReturn(Optional.empty());
+
+    mockMvc
+        .perform(get("/api/v1/rca/analyses/missing/similar"))
+        .andExpect(status().isNotFound())
+        .andExpect(jsonPath("$.code").value("AnalysisNotFound"));
+  }
 }

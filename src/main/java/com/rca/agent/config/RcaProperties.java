@@ -264,6 +264,7 @@ public class RcaProperties {
     private boolean enabled = true;
     private String dir;
     private int maxEntries = 500;
+    private boolean pastIncidentsInPrompt = true;
 
     public boolean isEnabled() {
       return enabled;
@@ -288,6 +289,15 @@ public class RcaProperties {
 
     public void setMaxEntries(int maxEntries) {
       this.maxEntries = maxEntries;
+    }
+
+    /** Whether reviewed past analyses that look similar are added to new analyses' prompts. */
+    public boolean isPastIncidentsInPrompt() {
+      return pastIncidentsInPrompt;
+    }
+
+    public void setPastIncidentsInPrompt(boolean pastIncidentsInPrompt) {
+      this.pastIncidentsInPrompt = pastIncidentsInPrompt;
     }
   }
 

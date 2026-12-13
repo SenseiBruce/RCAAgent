@@ -100,6 +100,7 @@ See [`.env.example`](.env.example) for every environment variable. Common values
 | `RCA_HISTORY_ENABLED` | Save each analysis so it can be listed and reopened | `true` |
 | `RCA_HISTORY_DIR` | Directory for saved analyses (one JSON file each); blank keeps them in memory only | empty |
 | `RCA_HISTORY_MAX_ENTRIES` | Oldest analyses are dropped past this count | `500` |
+| `RCA_PAST_INCIDENTS_IN_PROMPT` | Add reviewed past analyses that look like a new issue to its prompt | `true` |
 | `GITHUB_WEBHOOK_SECRET` | Turns on the GitHub Actions webhook; must match the secret set on the GitHub webhook | empty (off) |
 | `SENTRY_WEBHOOK_SECRET` | Turns on the Sentry webhook; the Sentry integration's client secret | empty (off) |
 | `SENTRY_REPO_URL` / `SENTRY_REPO_BRANCH` | Repository and branch to analyze for Sentry alerts | `GIT_REPO_URL`, default branch |
@@ -119,6 +120,7 @@ Machine-readable schema: [docs/openapi.yaml](docs/openapi.yaml). Request bodies 
 | `GET` | `/api/v1/rca/analyses` | Saved analyses, newest first (`q`, `severity`, `feedback`, `limit`) |
 | `GET` | `/api/v1/rca/analyses/stats` | How many analyses were reviewed and how many were right |
 | `GET` | `/api/v1/rca/analyses/{id}` | One saved analysis in full |
+| `GET` | `/api/v1/rca/analyses/{id}/similar` | Saved analyses that read like this one (`limit`, default 5) |
 | `PUT` | `/api/v1/rca/analyses/{id}/feedback` | Review an analysis (`verdict`: `CORRECT`, `PARTIAL` or `WRONG`, optional `note`) |
 | `DELETE` | `/api/v1/rca/analyses/{id}/feedback` | Remove an analysis's review |
 | `POST` | `/api/v1/rca/webhooks/github` | GitHub `workflow_run` webhook; failed runs start an analysis |
@@ -162,6 +164,17 @@ curl -s http://localhost:8080/api/v1/rca/analyses/stats
 ```
 
 `accuracy` counts a partly correct analysis as half right, and is `null` until something is reviewed. Wrong analyses with a note are good candidates for new evaluation cases.
+
+### Similar past incidents
+
+`GET /api/v1/rca/analyses/{id}/similar` lists saved analyses that read like this one, most similar first, each with a `score` from 0 to 1. It compares the issue description, root cause, log evidence, file names and review notes, weighting words by how rare they are across your history (TF-IDF cosine similarity), so `HikariPool` timeouts match other pool exhaustion incidents and not every incident that mentions `src/main/java`. Matches under 0.1 are left out.
+
+```bash
+curl -s 'http://localhost:8080/api/v1/rca/analyses/<analysisId>/similar?limit=3'
+# [{"id":"…","issueDescription":"Orders API times out at peak traffic","severity":"HIGH","feedback":"CORRECT","score":0.41}, …]
+```
+
+New analyses learn from reviewed ones. When an analysis from `/analyze`, chat or an alert webhook starts, up to 3 reviewed past analyses that score at least 0.2 against its issue description and log summary are added to the prompt, with the root cause each one gave, its verdict and the reviewer's note. The model is told to treat them as hints and check them against the evidence. Unreviewed analyses are never added, evaluation runs never use them, and `RCA_PAST_INCIDENTS_IN_PROMPT=false` turns this off. A custom prompt set with `RCA_PROMPT_PATH` gets them through a `{{pastIncidents}}` placeholder.
 
 ### Alert webhooks
 
