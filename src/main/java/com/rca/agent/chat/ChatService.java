@@ -202,7 +202,7 @@ public class ChatService {
           String resultMessage;
           ChatResponse.RcaCard rcaCard = null;
           try {
-            RcaResponse rcaResponse = rcaService.analyze(rcaRequest);
+            RcaResponse rcaResponse = rcaService.analyze(rcaRequest, "chat");
             lastRcaBySession.put(sessionId, rcaResponse);
             resultMessage = formatRcaResult(rcaResponse);
             rcaCard = ChatResponse.RcaCard.from(rcaResponse);

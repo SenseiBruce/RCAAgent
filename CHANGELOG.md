@@ -12,6 +12,8 @@
 
 ### Added
 
+- Analysis history: every analysis from the API and chat is saved (in memory, or as JSON files under `RCA_HISTORY_DIR`), with `GET /api/v1/rca/analyses` (search by text and severity) and `GET /api/v1/rca/analyses/{id}`; analyze responses now carry `analysisId`
+- Non-numeric query parameters now return 400 `InvalidParameter` instead of 500
 - Root `npm test` and Vitest `*.test.ts` so buyers detect a runnable suite at HEAD
 - Offline CI job that unsets LLM/AWS credentials before `make test`
 - Maven lock snapshot `dependency-tree.lock` with CI drift check and a failing-on-drift assertion

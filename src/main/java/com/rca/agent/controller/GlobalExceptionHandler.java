@@ -1,6 +1,7 @@
 package com.rca.agent.controller;
 
 import com.rca.agent.fix.AutoFixException;
+import com.rca.agent.history.AnalysisNotFoundException;
 import com.rca.agent.service.RcaException;
 import java.time.Instant;
 import java.util.Map;
@@ -14,6 +15,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 /**
  * Global exception handler providing consistent error responses across all controllers.
@@ -56,6 +58,13 @@ public class GlobalExceptionHandler {
         .body(errorBody("Unsupported content type", "UnsupportedMediaType"));
   }
 
+  @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+  public ResponseEntity<Map<String, Object>> handleTypeMismatch(
+      MethodArgumentTypeMismatchException ex) {
+    return ResponseEntity.badRequest()
+        .body(errorBody("Invalid value for parameter: " + ex.getName(), "InvalidParameter"));
+  }
+
   @ExceptionHandler(IllegalArgumentException.class)
   public ResponseEntity<Map<String, Object>> handleIllegalArgument(IllegalArgumentException ex) {
     return ResponseEntity.badRequest().body(errorBody(ex.getMessage(), "IllegalArgument"));
@@ -77,6 +86,12 @@ public class GlobalExceptionHandler {
             : HttpStatus.UNPROCESSABLE_ENTITY;
     return ResponseEntity.status(status)
         .body(errorBody(ex.getMessage(), ex.getClass().getSimpleName()));
+  }
+
+  @ExceptionHandler(AnalysisNotFoundException.class)
+  public ResponseEntity<Map<String, Object>> handleAnalysisNotFound(AnalysisNotFoundException ex) {
+    return ResponseEntity.status(HttpStatus.NOT_FOUND)
+        .body(errorBody(ex.getMessage(), "AnalysisNotFound"));
   }
 
   @ExceptionHandler(org.springframework.web.servlet.resource.NoResourceFoundException.class)
