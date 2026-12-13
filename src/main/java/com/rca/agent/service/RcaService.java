@@ -97,22 +97,27 @@ public class RcaService {
    * @return structured response; {@code analysisId} is set when history is enabled
    */
   public RcaResponse analyze(RcaRequest request, String source) {
-    RcaResponse response = analyzeWithoutSaving(request);
+    RcaResponse response = timedAnalyze(request, true);
     return history == null ? response : history.save(request, response, source);
   }
 
   /**
-   * Performs a full root cause analysis without saving it to the analysis history. Used by the
-   * evaluation set so test runs don't fill the history.
+   * Performs a full root cause analysis without saving it to the analysis history, and without
+   * reviewed past incidents in the prompt. Used by the evaluation set so test runs don't fill the
+   * history and scores don't depend on it.
    *
    * @param request the analysis request containing issue details, logs, and repo info
    * @return structured response with no {@code analysisId}
    */
   public RcaResponse analyzeWithoutSaving(RcaRequest request) {
+    return timedAnalyze(request, false);
+  }
+
+  private RcaResponse timedAnalyze(RcaRequest request, boolean usePastIncidents) {
     return analysisTimer.record(
         () -> {
           try {
-            return doAnalyze(request);
+            return doAnalyze(request, usePastIncidents);
           } catch (RuntimeException e) {
             analysisErrorCounter.increment();
             throw e;
@@ -120,7 +125,7 @@ public class RcaService {
         });
   }
 
-  private RcaResponse doAnalyze(RcaRequest request) {
+  private RcaResponse doAnalyze(RcaRequest request, boolean usePastIncidents) {
     log.info("Starting RCA analysis for issue: {}", request.issueDescription());
     analysisCounter.increment();
 
@@ -147,14 +152,21 @@ public class RcaService {
       String gitSummary = analyzeGit(repoPath, request.branch(), fileRefs, timeWindow);
       List<GitChange> recentCommits = getCommits(repoPath, request.branch(), timeWindow);
 
-      // Step 4: Send to LLM
+      // Step 5: Reviewed past incidents that look like this one
+      String pastIncidents =
+          usePastIncidents && history != null
+              ? history.pastIncidentsForPrompt(request.issueDescription() + "\n" + logSummary)
+              : "";
+
+      // Step 6: Send to LLM
       String prompt =
           promptService.renderRcaPrompt(
               Map.of(
                   "issueDescription", request.issueDescription(),
                   "logSummary", logSummary,
                   "codeContext", codeContextSummary,
-                  "gitSummary", gitSummary));
+                  "gitSummary", gitSummary,
+                  "pastIncidents", pastIncidents));
       String llmResponse = llmProvider.analyze(prompt);
 
       log.info("RCA analysis complete using provider: {}", llmProvider.name());

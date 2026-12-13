@@ -11,6 +11,8 @@ ISSUE DESCRIPTION:
 
 {{gitSummary}}
 
+{{pastIncidents}}
+
 Respond in this exact JSON format:
 {
   "rootCause": "Clear explanation of the root cause, referencing specific code lines",

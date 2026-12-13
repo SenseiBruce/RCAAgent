@@ -95,6 +95,33 @@ paths:
                 $ref: "#/components/schemas/AnalysisRecord"
         "404":
           description: Unknown id
+  /api/v1/rca/analyses/{id}/similar:
+    get:
+      summary: Saved analyses that read like this one, most similar first
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 20
+            default: 5
+      responses:
+        "200":
+          description: Similar analyses with scores from 0 to 1 (matches under 0.1 are left out)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SimilarAnalysis"
+        "404":
+          description: Unknown id
   /api/v1/rca/analyses/{id}/feedback:
     parameters:
       - in: path
@@ -381,6 +408,30 @@ components:
           allOf:
             - $ref: "#/components/schemas/AnalysisFeedback"
           nullable: true
+    SimilarAnalysis:
+      type: object
+      properties:
+        id:
+          type: string
+        source:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        issueDescription:
+          type: string
+        severity:
+          type: string
+        rootCause:
+          type: string
+        feedback:
+          type: string
+          enum: [CORRECT, PARTIAL, WRONG]
+          nullable: true
+        score:
+          type: number
+          minimum: 0
+          maximum: 1
     AnalysisFeedback:
       type: object
       properties:

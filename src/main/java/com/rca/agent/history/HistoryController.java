@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.RestController;
  *   <li>{@code GET /api/v1/rca/analyses/stats} — how many analyses were reviewed, and how many of
  *       those were right
  *   <li>{@code GET /api/v1/rca/analyses/{id}} — one saved analysis in full
+ *   <li>{@code GET /api/v1/rca/analyses/{id}/similar} — saved analyses that read like it
  *   <li>{@code PUT /api/v1/rca/analyses/{id}/feedback} — review an analysis
  *   <li>{@code DELETE /api/v1/rca/analyses/{id}/feedback} — remove its review
  * </ul>
@@ -73,6 +74,20 @@ public class HistoryController {
   @GetMapping("/{id}")
   public ResponseEntity<AnalysisRecord> get(@PathVariable String id) {
     return ResponseEntity.ok(history.find(id).orElseThrow(() -> new AnalysisNotFoundException(id)));
+  }
+
+  /**
+   * Lists saved analyses that read like the given one, most similar first.
+   *
+   * @param id the analysis id
+   * @param limit most results (1 to 20, default 5)
+   * @return similar analyses with their scores
+   */
+  @GetMapping("/{id}/similar")
+  public ResponseEntity<List<SimilarAnalysis>> similar(
+      @PathVariable String id, @RequestParam(defaultValue = "5") int limit) {
+    return ResponseEntity.ok(
+        history.similarTo(id, limit).orElseThrow(() -> new AnalysisNotFoundException(id)));
   }
 
   /**
