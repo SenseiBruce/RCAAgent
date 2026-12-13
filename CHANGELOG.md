@@ -12,6 +12,7 @@
 
 ### Added
 
+- Reviews of saved analyses: `PUT`/`DELETE /api/v1/rca/analyses/{id}/feedback` records whether an analysis was correct, partly correct or wrong, with an optional note; `GET /api/v1/rca/analyses?feedback=` filters by review and `GET /api/v1/rca/analyses/stats` reports accuracy
 - Evaluation set: 10 past-incident cases under `src/main/resources/eval/incidents/`, scored by `POST /api/v1/rca/eval/runs` (off unless `RCA_EVAL_ENABLED=true`); extra cases from `RCA_EVAL_DIR`
 - Web app "Past analyses" panel: search saved analyses by text and severity and open any one in full
 - Alert webhooks: `POST /api/v1/rca/webhooks/github` (failed GitHub Actions runs, with failed job logs when `GITHUB_TOKEN` allows) and `POST /api/v1/rca/webhooks/sentry` (alert rules and new issues, stack trace as log input) start an analysis in the background after an HMAC-SHA256 signature check; results are saved to history and posted to Slack when `SLACK_WEBHOOK_URL` is set

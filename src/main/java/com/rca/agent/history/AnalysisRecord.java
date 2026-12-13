@@ -13,6 +13,7 @@ import java.time.Instant;
  * @param repoPath the repository path or URL from the request, if any
  * @param branch the branch from the request, if any
  * @param result the full analysis result
+ * @param feedback the latest review of this analysis, or {@code null} when nobody has reviewed it
  */
 public record AnalysisRecord(
     String id,
@@ -21,4 +22,29 @@ public record AnalysisRecord(
     String issueDescription,
     String repoPath,
     String branch,
-    RcaResponse result) {}
+    RcaResponse result,
+    AnalysisFeedback feedback) {
+
+  /** Creates a record that has not been reviewed yet. */
+  public AnalysisRecord(
+      String id,
+      String source,
+      Instant createdAt,
+      String issueDescription,
+      String repoPath,
+      String branch,
+      RcaResponse result) {
+    this(id, source, createdAt, issueDescription, repoPath, branch, result, null);
+  }
+
+  /**
+   * Returns a copy of this record with the given review.
+   *
+   * @param newFeedback the review, or {@code null} to remove it
+   * @return a copy carrying {@code newFeedback}
+   */
+  public AnalysisRecord withFeedback(AnalysisFeedback newFeedback) {
+    return new AnalysisRecord(
+        id, source, createdAt, issueDescription, repoPath, branch, result, newFeedback);
+  }
+}

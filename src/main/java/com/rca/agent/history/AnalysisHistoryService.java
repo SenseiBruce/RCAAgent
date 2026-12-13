@@ -22,6 +22,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.slf4j.Logger;
@@ -151,8 +152,24 @@ public class AnalysisHistoryService {
    * @return matching analyses as summaries
    */
   public List<AnalysisSummary> search(String query, String severity, int limit) {
+    return search(query, severity, null, limit);
+  }
+
+  /**
+   * Lists saved analyses, newest first.
+   *
+   * @param query optional text to find in the issue description or root cause (case-insensitive)
+   * @param severity optional severity to match (case-insensitive)
+   * @param feedback optional review filter: a verdict such as {@code wrong}, {@code reviewed} for
+   *     any review, or {@code none} for analyses nobody has reviewed (case-insensitive)
+   * @param limit page size, clamped to 1..{@value #MAX_LIMIT}
+   * @return matching analyses as summaries
+   * @throws IllegalArgumentException when {@code feedback} is not a known filter
+   */
+  public List<AnalysisSummary> search(String query, String severity, String feedback, int limit) {
     int size = Math.clamp(limit, 1, MAX_LIMIT);
     String needle = query == null || query.isBlank() ? null : query.toLowerCase(Locale.ROOT);
+    Predicate<AnalysisRecord> feedbackFilter = feedbackFilter(feedback);
     List<AnalysisRecord> snapshot;
     synchronized (records) {
       snapshot = new ArrayList<>(records.values());
@@ -160,9 +177,88 @@ public class AnalysisHistoryService {
     return snapshot.reversed().stream()
         .filter(r -> severity == null || severity.isBlank() || matchesSeverity(r, severity))
         .filter(r -> needle == null || matchesText(r, needle))
+        .filter(feedbackFilter)
         .limit(size)
         .map(AnalysisSummary::of)
         .toList();
+  }
+
+  /**
+   * Records a review of a saved analysis, replacing any earlier one.
+   *
+   * @param id the analysis id
+   * @param verdict whether the analysis found the real root cause
+   * @param note optional note; GitHub tokens and URL credentials in it are masked
+   * @return the updated analysis, or empty when the id is unknown
+   * @throws IllegalArgumentException when {@code verdict} is missing
+   */
+  public Optional<AnalysisRecord> recordFeedback(String id, FeedbackVerdict verdict, String note) {
+    if (verdict == null) throw new IllegalArgumentException("verdict is required");
+    String cleanNote = note == null || note.isBlank() ? null : redact(note.strip());
+    return updateFeedback(id, new AnalysisFeedback(verdict, cleanNote, clock.instant()));
+  }
+
+  /**
+   * Removes the review of a saved analysis.
+   *
+   * @param id the analysis id
+   * @return the updated analysis, or empty when the id is unknown
+   */
+  public Optional<AnalysisRecord> clearFeedback(String id) {
+    return updateFeedback(id, null);
+  }
+
+  /**
+   * Counts how saved analyses have been reviewed.
+   *
+   * @return review counts and accuracy
+   */
+  public FeedbackStats feedbackStats() {
+    int correct = 0;
+    int partial = 0;
+    int wrong = 0;
+    int total;
+    synchronized (records) {
+      total = records.size();
+      for (AnalysisRecord r : records.values()) {
+        if (r.feedback() == null || r.feedback().verdict() == null) continue;
+        switch (r.feedback().verdict()) {
+          case CORRECT -> correct++;
+          case PARTIAL -> partial++;
+          case WRONG -> wrong++;
+        }
+      }
+    }
+    return FeedbackStats.of(total, correct, partial, wrong);
+  }
+
+  private Optional<AnalysisRecord> updateFeedback(String id, AnalysisFeedback feedback) {
+    if (id == null) return Optional.empty();
+    synchronized (records) {
+      AnalysisRecord current = records.get(id);
+      if (current == null) return Optional.empty();
+      AnalysisRecord updated = current.withFeedback(feedback);
+      records.put(id, updated);
+      write(updated);
+      String change = feedback == null ? "removed" : feedback.verdict().name();
+      log.info("Analysis {} review {}", id, change);
+      return Optional.of(updated);
+    }
+  }
+
+  private static Predicate<AnalysisRecord> feedbackFilter(String feedback) {
+    if (feedback == null || feedback.isBlank()) return r -> true;
+    String value = feedback.strip().toLowerCase(Locale.ROOT);
+    if (value.equals("none")) return r -> r.feedback() == null;
+    if (value.equals("reviewed")) return r -> r.feedback() != null;
+    FeedbackVerdict verdict;
+    try {
+      verdict = FeedbackVerdict.parse(value);
+    } catch (IllegalArgumentException e) {
+      throw new IllegalArgumentException(
+          "Unknown feedback filter '" + feedback + "'; use a verdict, reviewed or none", e);
+    }
+    return r -> r.feedback() != null && r.feedback().verdict() == verdict;
   }
 
   /** Returns how many analyses are held. */

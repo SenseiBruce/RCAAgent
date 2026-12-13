@@ -1,7 +1,11 @@
 package com.rca.agent.history;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -12,6 +16,7 @@ import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -24,7 +29,7 @@ class HistoryControllerTest {
 
   @Test
   void list_passesFiltersAndReturnsSummaries() throws Exception {
-    when(history.search("npe", "HIGH", 5))
+    when(history.search("npe", "HIGH", null, 5))
         .thenReturn(
             List.of(
                 new AnalysisSummary(
@@ -49,7 +54,7 @@ class HistoryControllerTest {
 
   @Test
   void list_defaultsToTwenty() throws Exception {
-    when(history.search(null, null, 20)).thenReturn(List.of());
+    when(history.search(null, null, null, 20)).thenReturn(List.of());
 
     mockMvc
         .perform(get("/api/v1/rca/analyses"))
@@ -105,5 +110,144 @@ class HistoryControllerTest {
         .perform(get("/api/v1/rca/analyses/missing"))
         .andExpect(status().isNotFound())
         .andExpect(jsonPath("$.code").value("AnalysisNotFound"));
+  }
+
+  private static AnalysisRecord record(AnalysisFeedback feedback) {
+    return new AnalysisRecord(
+        "id-1",
+        "api",
+        Instant.parse("2026-12-13T08:00:00Z"),
+        "NPE on login",
+        null,
+        null,
+        null,
+        feedback);
+  }
+
+  @Test
+  void list_passesFeedbackFilter() throws Exception {
+    when(history.search(null, null, "wrong", 20))
+        .thenReturn(
+            List.of(
+                new AnalysisSummary(
+                    "id-2",
+                    "api",
+                    Instant.parse("2026-12-13T08:00:00Z"),
+                    "Slow checkout",
+                    "LOW",
+                    "Index",
+                    FeedbackVerdict.WRONG)));
+
+    mockMvc
+        .perform(get("/api/v1/rca/analyses").param("feedback", "wrong"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].feedback").value("WRONG"));
+  }
+
+  @Test
+  void list_unknownFeedbackFilter_isBadRequest() throws Exception {
+    when(history.search(null, null, "maybe", 20))
+        .thenThrow(new IllegalArgumentException("Unknown feedback filter 'maybe'"));
+
+    mockMvc
+        .perform(get("/api/v1/rca/analyses").param("feedback", "maybe"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("IllegalArgument"));
+  }
+
+  @Test
+  void stats_returnsCounts() throws Exception {
+    when(history.feedbackStats()).thenReturn(FeedbackStats.of(5, 2, 1, 1));
+
+    mockMvc
+        .perform(get("/api/v1/rca/analyses/stats"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.total").value(5))
+        .andExpect(jsonPath("$.reviewed").value(4))
+        .andExpect(jsonPath("$.accuracy").value(0.625));
+  }
+
+  @Test
+  void putFeedback_savesReview() throws Exception {
+    AnalysisFeedback feedback =
+        new AnalysisFeedback(
+            FeedbackVerdict.WRONG, "It was the cache", Instant.parse("2026-12-13T09:00:00Z"));
+    when(history.recordFeedback("id-1", FeedbackVerdict.WRONG, "It was the cache"))
+        .thenReturn(Optional.of(record(feedback)));
+
+    mockMvc
+        .perform(
+            put("/api/v1/rca/analyses/id-1/feedback")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"verdict\":\"wrong\",\"note\":\"It was the cache\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.feedback.verdict").value("WRONG"))
+        .andExpect(jsonPath("$.feedback.note").value("It was the cache"));
+  }
+
+  @Test
+  void putFeedback_unknownId_returns404() throws Exception {
+    when(history.recordFeedback(eq("missing"), any(), any())).thenReturn(Optional.empty());
+
+    mockMvc
+        .perform(
+            put("/api/v1/rca/analyses/missing/feedback")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"verdict\":\"CORRECT\"}"))
+        .andExpect(status().isNotFound())
+        .andExpect(jsonPath("$.code").value("AnalysisNotFound"));
+  }
+
+  @Test
+  void putFeedback_missingVerdict_isBadRequest() throws Exception {
+    mockMvc
+        .perform(
+            put("/api/v1/rca/analyses/id-1/feedback")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"note\":\"x\"}"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("ValidationFailed"));
+  }
+
+  @Test
+  void putFeedback_unknownVerdict_isBadRequest() throws Exception {
+    mockMvc
+        .perform(
+            put("/api/v1/rca/analyses/id-1/feedback")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"verdict\":\"maybe\"}"))
+        .andExpect(status().isBadRequest());
+  }
+
+  @Test
+  void putFeedback_noteTooLong_isBadRequest() throws Exception {
+    String note = "x".repeat(FeedbackRequest.MAX_NOTE_LENGTH + 1);
+
+    mockMvc
+        .perform(
+            put("/api/v1/rca/analyses/id-1/feedback")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"verdict\":\"CORRECT\",\"note\":\"" + note + "\"}"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("ValidationFailed"));
+  }
+
+  @Test
+  void deleteFeedback_removesReview() throws Exception {
+    when(history.clearFeedback("id-1")).thenReturn(Optional.of(record(null)));
+
+    mockMvc
+        .perform(delete("/api/v1/rca/analyses/id-1/feedback"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.feedback").doesNotExist());
+  }
+
+  @Test
+  void deleteFeedback_unknownId_returns404() throws Exception {
+    when(history.clearFeedback("missing")).thenReturn(Optional.empty());
+
+    mockMvc
+        .perform(delete("/api/v1/rca/analyses/missing/feedback"))
+        .andExpect(status().isNotFound());
   }
 }

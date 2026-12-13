@@ -45,6 +45,11 @@ paths:
           schema:
             type: string
         - in: query
+          name: feedback
+          description: Review filter, case-insensitive. A verdict (correct, partial, wrong), reviewed for any review, or none for unreviewed analyses.
+          schema:
+            type: string
+        - in: query
           name: limit
           schema:
             type: integer
@@ -62,6 +67,16 @@ paths:
                   $ref: "#/components/schemas/AnalysisSummary"
         "400":
           description: Invalid parameter
+  /api/v1/rca/analyses/stats:
+    get:
+      summary: Review counts and accuracy of saved analyses
+      responses:
+        "200":
+          description: Review counts
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FeedbackStats"
   /api/v1/rca/analyses/{id}:
     get:
       summary: Get one saved analysis
@@ -74,6 +89,44 @@ paths:
       responses:
         "200":
           description: The saved analysis
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnalysisRecord"
+        "404":
+          description: Unknown id
+  /api/v1/rca/analyses/{id}/feedback:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+    put:
+      summary: Review a saved analysis
+      description: Replaces any earlier review. GitHub tokens and URL credentials in the note are masked.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FeedbackRequest"
+      responses:
+        "200":
+          description: The saved analysis with its review
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnalysisRecord"
+        "400":
+          description: Missing or unknown verdict, or note over 2000 characters
+        "404":
+          description: Unknown id
+    delete:
+      summary: Remove the review of a saved analysis
+      responses:
+        "200":
+          description: The saved analysis without a review
           content:
             application/json:
               schema:
@@ -302,6 +355,10 @@ components:
           type: string
         rootCause:
           type: string
+        feedback:
+          type: string
+          enum: [CORRECT, PARTIAL, WRONG]
+          nullable: true
     AnalysisRecord:
       type: object
       properties:
@@ -320,6 +377,49 @@ components:
           type: string
         result:
           $ref: "#/components/schemas/RcaResponse"
+        feedback:
+          allOf:
+            - $ref: "#/components/schemas/AnalysisFeedback"
+          nullable: true
+    AnalysisFeedback:
+      type: object
+      properties:
+        verdict:
+          type: string
+          enum: [CORRECT, PARTIAL, WRONG]
+        note:
+          type: string
+          nullable: true
+        reviewedAt:
+          type: string
+          format: date-time
+    FeedbackRequest:
+      type: object
+      required: [verdict]
+      properties:
+        verdict:
+          type: string
+          description: CORRECT, PARTIAL or WRONG (case-insensitive)
+        note:
+          type: string
+          maxLength: 2000
+    FeedbackStats:
+      type: object
+      properties:
+        total:
+          type: integer
+        reviewed:
+          type: integer
+        correct:
+          type: integer
+        partial:
+          type: integer
+        wrong:
+          type: integer
+        accuracy:
+          type: number
+          nullable: true
+          description: Share of reviewed analyses marked correct, counting partial as half (0 to 1)
     RcaRequest:
       type: object
       required: [issueDescription]
