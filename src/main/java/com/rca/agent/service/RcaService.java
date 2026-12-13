@@ -10,6 +10,7 @@ import com.rca.agent.analyzer.git.TimeWindowParser;
 import com.rca.agent.analyzer.git.TimeWindowParser.TimeRange;
 import com.rca.agent.analyzer.log.LogAnalyzerService;
 import com.rca.agent.analyzer.log.LogEntry;
+import com.rca.agent.history.AnalysisHistoryService;
 import com.rca.agent.llm.LlmProvider;
 import com.rca.agent.model.RcaRequest;
 import com.rca.agent.model.RcaResponse;
@@ -42,6 +43,7 @@ public class RcaService {
   private final RepoResolver repoResolver;
   private final PromptService promptService;
   private final LlmProvider llmProvider;
+  private final AnalysisHistoryService history;
   private final ObjectMapper objectMapper = new ObjectMapper();
   private final Timer analysisTimer;
   private final Counter analysisCounter;
@@ -54,6 +56,7 @@ public class RcaService {
       RepoResolver repoResolver,
       PromptService promptService,
       LlmProvider llmProvider,
+      AnalysisHistoryService history,
       MeterRegistry meterRegistry) {
     this.logAnalyzer = logAnalyzer;
     this.gitAnalyzer = gitAnalyzer;
@@ -61,6 +64,7 @@ public class RcaService {
     this.repoResolver = repoResolver;
     this.promptService = promptService;
     this.llmProvider = llmProvider;
+    this.history = history;
     this.analysisTimer =
         Timer.builder("rca.analysis.duration")
             .description("Time taken for RCA analysis")
@@ -82,15 +86,28 @@ public class RcaService {
    * @return structured response with root cause, severity, evidence, and recommendations
    */
   public RcaResponse analyze(RcaRequest request) {
-    return analysisTimer.record(
-        () -> {
-          try {
-            return doAnalyze(request);
-          } catch (RuntimeException e) {
-            analysisErrorCounter.increment();
-            throw e;
-          }
-        });
+    return analyze(request, "api");
+  }
+
+  /**
+   * Performs a full root cause analysis and saves the result to the analysis history.
+   *
+   * @param request the analysis request containing issue details, logs, and repo info
+   * @param source what started the analysis, such as {@code api} or {@code chat}
+   * @return structured response; {@code analysisId} is set when history is enabled
+   */
+  public RcaResponse analyze(RcaRequest request, String source) {
+    RcaResponse response =
+        analysisTimer.record(
+            () -> {
+              try {
+                return doAnalyze(request);
+              } catch (RuntimeException e) {
+                analysisErrorCounter.increment();
+                throw e;
+              }
+            });
+    return history == null ? response : history.save(request, response, source);
   }
 
   private RcaResponse doAnalyze(RcaRequest request) {

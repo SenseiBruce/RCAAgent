@@ -13,6 +13,8 @@ import java.util.List;
  * @param relatedCommits recent git commits that may be related to the issue
  * @param recommendations suggested actions to resolve the issue
  * @param analyzedAt timestamp when the analysis was performed
+ * @param analysisId id of the saved analysis in the history store, or {@code null} when history is
+ *     disabled or the response has not been saved yet
  */
 public record RcaResponse(
     String rootCause,
@@ -21,7 +23,47 @@ public record RcaResponse(
     List<CodeSnippet> codeSnippets,
     List<GitChange> relatedCommits,
     List<String> recommendations,
-    Instant analyzedAt) {
+    Instant analyzedAt,
+    String analysisId) {
+
+  /** Creates a response that has not been saved to the history store yet. */
+  public RcaResponse(
+      String rootCause,
+      String severity,
+      List<String> evidenceFromLogs,
+      List<CodeSnippet> codeSnippets,
+      List<GitChange> relatedCommits,
+      List<String> recommendations,
+      Instant analyzedAt) {
+    this(
+        rootCause,
+        severity,
+        evidenceFromLogs,
+        codeSnippets,
+        relatedCommits,
+        recommendations,
+        analyzedAt,
+        null);
+  }
+
+  /**
+   * Returns a copy of this response carrying the given history id.
+   *
+   * @param id the id the history store assigned
+   * @return a copy with {@code analysisId} set
+   */
+  public RcaResponse withAnalysisId(String id) {
+    return new RcaResponse(
+        rootCause,
+        severity,
+        evidenceFromLogs,
+        codeSnippets,
+        relatedCommits,
+        recommendations,
+        analyzedAt,
+        id);
+  }
+
   /**
    * A source code snippet extracted from the repository at the error location.
    *

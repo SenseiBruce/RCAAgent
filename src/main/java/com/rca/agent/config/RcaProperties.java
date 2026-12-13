@@ -27,6 +27,7 @@ public class RcaProperties {
   private LlmProperties llm = new LlmProperties();
   private GitProperties git = new GitProperties();
   private LogProperties log = new LogProperties();
+  private HistoryProperties history = new HistoryProperties();
 
   public LlmProperties getLlm() {
     return llm;
@@ -50,6 +51,14 @@ public class RcaProperties {
 
   public void setLog(LogProperties log) {
     this.log = log;
+  }
+
+  public HistoryProperties getHistory() {
+    return history;
+  }
+
+  public void setHistory(HistoryProperties history) {
+    this.history = history;
   }
 
   public static class LlmProperties {
@@ -229,6 +238,38 @@ public class RcaProperties {
 
     public void setMaxFileSizeMb(int maxFileSizeMb) {
       this.maxFileSizeMb = maxFileSizeMb;
+    }
+  }
+
+  /** Settings for the saved-analysis history ({@code rca.history.*}). */
+  public static class HistoryProperties {
+    private boolean enabled = true;
+    private String dir;
+    private int maxEntries = 500;
+
+    public boolean isEnabled() {
+      return enabled;
+    }
+
+    public void setEnabled(boolean enabled) {
+      this.enabled = enabled;
+    }
+
+    /** Directory for one JSON file per analysis; blank keeps history in memory only. */
+    public String getDir() {
+      return dir;
+    }
+
+    public void setDir(String dir) {
+      this.dir = dir;
+    }
+
+    public int getMaxEntries() {
+      return maxEntries;
+    }
+
+    public void setMaxEntries(int maxEntries) {
+      this.maxEntries = maxEntries;
     }
   }
 }

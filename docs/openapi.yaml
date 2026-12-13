@@ -23,9 +23,63 @@ paths:
               $ref: "#/components/schemas/RcaRequest"
       responses:
         "200":
-          description: Analysis result
+          description: Analysis result. `analysisId` is set when the analysis was saved to history.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcaResponse"
         "400":
           description: Validation failed (`issueDescription` blank)
+  /api/v1/rca/analyses:
+    get:
+      summary: List saved analyses, newest first
+      parameters:
+        - in: query
+          name: q
+          description: Text to find in the issue description or root cause (case-insensitive)
+          schema:
+            type: string
+        - in: query
+          name: severity
+          description: Severity to match, such as HIGH (case-insensitive)
+          schema:
+            type: string
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        "200":
+          description: Matching analyses
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AnalysisSummary"
+        "400":
+          description: Invalid parameter
+  /api/v1/rca/analyses/{id}:
+    get:
+      summary: Get one saved analysis
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The saved analysis
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnalysisRecord"
+        "404":
+          description: Unknown id
   /api/v1/rca/chat:
     post:
       summary: Conversational RCA
@@ -62,6 +116,70 @@ paths:
           description: Validation failed
 components:
   schemas:
+    RcaResponse:
+      type: object
+      properties:
+        rootCause:
+          type: string
+        severity:
+          type: string
+        evidenceFromLogs:
+          type: array
+          items:
+            type: string
+        codeSnippets:
+          type: array
+          items:
+            type: object
+        relatedCommits:
+          type: array
+          items:
+            type: object
+        recommendations:
+          type: array
+          items:
+            type: string
+        analyzedAt:
+          type: string
+          format: date-time
+        analysisId:
+          type: string
+          nullable: true
+    AnalysisSummary:
+      type: object
+      properties:
+        id:
+          type: string
+        source:
+          type: string
+          description: What started the analysis (api, chat, or a webhook)
+        createdAt:
+          type: string
+          format: date-time
+        issueDescription:
+          type: string
+        severity:
+          type: string
+        rootCause:
+          type: string
+    AnalysisRecord:
+      type: object
+      properties:
+        id:
+          type: string
+        source:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        issueDescription:
+          type: string
+        repoPath:
+          type: string
+        branch:
+          type: string
+        result:
+          $ref: "#/components/schemas/RcaResponse"
     RcaRequest:
       type: object
       required: [issueDescription]

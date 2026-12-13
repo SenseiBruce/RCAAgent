@@ -13,11 +13,14 @@ import com.rca.agent.analyzer.git.RepoResolver;
 import com.rca.agent.analyzer.git.RepoResolver.ResolvedRepo;
 import com.rca.agent.analyzer.log.LogAnalyzerService;
 import com.rca.agent.analyzer.log.LogEntry;
+import com.rca.agent.config.RcaProperties.HistoryProperties;
+import com.rca.agent.history.AnalysisHistoryService;
 import com.rca.agent.llm.LlmProvider;
 import com.rca.agent.model.RcaRequest;
 import com.rca.agent.model.RcaResponse;
 import com.rca.agent.model.RcaResponse.GitChange;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
@@ -43,8 +46,11 @@ class RcaServiceTest {
 
   private RcaService rcaService;
 
+  private AnalysisHistoryService history;
+
   @BeforeEach
   void setUp() {
+    history = new AnalysisHistoryService(new HistoryProperties(), Clock.systemUTC());
     rcaService =
         new RcaService(
             logAnalyzer,
@@ -53,6 +59,7 @@ class RcaServiceTest {
             repoResolver,
             promptService,
             llmProvider,
+            history,
             new SimpleMeterRegistry());
     lenient().when(promptService.renderRcaPrompt(any())).thenReturn("rendered prompt");
   }
@@ -76,6 +83,32 @@ class RcaServiceTest {
     assertThat(response.rootCause()).isEqualTo("null pointer");
     assertThat(response.severity()).isEqualTo("HIGH");
     verify(logAnalyzer).analyze("2024-01-15T10:30:00Z ERROR NPE");
+  }
+
+  @Test
+  void analyze_savesResultToHistoryWithSource() {
+    RcaRequest request = new RcaRequest("Checkout slow", null, null, null, null, null);
+    when(llmProvider.analyze(anyString()))
+        .thenReturn("{\"rootCause\":\"missing index\",\"severity\":\"LOW\"}");
+    when(llmProvider.name()).thenReturn("test");
+
+    RcaResponse viaApi = rcaService.analyze(request);
+    RcaResponse viaChat = rcaService.analyze(request, "chat");
+
+    assertThat(viaApi.analysisId()).isNotBlank();
+    assertThat(history.find(viaApi.analysisId()).orElseThrow().source()).isEqualTo("api");
+    assertThat(history.find(viaChat.analysisId()).orElseThrow().source()).isEqualTo("chat");
+    assertThat(history.find(viaChat.analysisId()).orElseThrow().result().rootCause())
+        .isEqualTo("missing index");
+  }
+
+  @Test
+  void analyze_failure_isNotSaved() {
+    RcaRequest request = new RcaRequest("issue", null, null, null, null, null);
+    when(llmProvider.analyze(anyString())).thenThrow(new IllegalStateException("LLM down"));
+
+    assertThatThrownBy(() -> rcaService.analyze(request)).isInstanceOf(IllegalStateException.class);
+    assertThat(history.size()).isZero();
   }
 
   @Test

@@ -97,6 +97,9 @@ See [`.env.example`](.env.example) for every environment variable. Common values
 | `OPENAI_API_KEY` | OpenAI key | empty |
 | `AWS_REGION` | Bedrock region | `us-east-1` |
 | `GITHUB_TOKEN` | Optional; needed only for auto-fix PRs | empty |
+| `RCA_HISTORY_ENABLED` | Save each analysis so it can be listed and reopened | `true` |
+| `RCA_HISTORY_DIR` | Directory for saved analyses (one JSON file each); blank keeps them in memory only | empty |
+| `RCA_HISTORY_MAX_ENTRIES` | Oldest analyses are dropped past this count | `500` |
 | `VITE_API_PROXY` | Vite dev-server proxy target for the API | `http://localhost:8080` |
 
 ## API
@@ -106,6 +109,8 @@ Machine-readable schema: [docs/openapi.yaml](docs/openapi.yaml). Request bodies 
 | Method | Path | Description |
 |--------|------|-------------|
 | `POST` | `/api/v1/rca/analyze` | Root cause analysis (`issueDescription` required) |
+| `GET` | `/api/v1/rca/analyses` | Saved analyses, newest first (`q`, `severity`, `limit`) |
+| `GET` | `/api/v1/rca/analyses/{id}` | One saved analysis in full |
 | `POST` | `/api/v1/rca/chat` | Conversational RCA |
 | `POST` | `/api/v1/rca/fix` | Generate a fix PR (`X-GitHub-Token` header) |
 | `GET` | `/api/v1/rca/health` | Liveness string |
@@ -118,6 +123,15 @@ Minimal analyze request (works with the fake provider):
 curl -s http://localhost:8080/api/v1/rca/analyze \
   -H 'Content-Type: application/json' \
   -d '{"issueDescription":"NullPointerException on login","logContent":"ERROR NPE at UserService.java:42"}'
+```
+
+### Analysis history
+
+Every analysis from `/analyze` and from chat is saved, and the response carries its `analysisId`. Raw log content is not stored. Set `RCA_HISTORY_DIR` to keep history across restarts.
+
+```bash
+curl -s 'http://localhost:8080/api/v1/rca/analyses?q=login&severity=HIGH&limit=10'
+curl -s http://localhost:8080/api/v1/rca/analyses/<analysisId>
 ```
 
 ## Project layout

@@ -92,7 +92,7 @@ class ChatServiceTest {
 
     assertThat(response.message()).isEqualTo("Can you share the logs?");
     assertThat(response.action()).isNull();
-    verify(rcaService, never()).analyze(any());
+    verify(rcaService, never()).analyze(any(), anyString());
     verify(autoFixService, never()).fix(any(), anyString());
   }
 
@@ -115,7 +115,7 @@ class ChatServiceTest {
                 {"action": "analyze", "message": "Analyzing now...", "params": {"issueDescription": "NPE on login", "logContent": "ERROR NPE at line 42", "repoPath": null, "branch": null, "timeWindow": null}}
                 """;
     when(llmProvider.analyze(anyString())).thenReturn(llmResponse);
-    when(rcaService.analyze(any()))
+    when(rcaService.analyze(any(), anyString()))
         .thenReturn(
             new RcaResponse(
                 "Null pointer in UserService",
@@ -132,7 +132,7 @@ class ChatServiceTest {
     assertThat(response.message()).contains("Analyzing now...");
     assertThat(response.message()).contains("Null pointer in UserService");
     assertThat(response.message()).contains("HIGH");
-    verify(rcaService).analyze(any());
+    verify(rcaService).analyze(any(), anyString());
   }
 
   @Test
@@ -142,7 +142,7 @@ class ChatServiceTest {
                 {"action": "analyze", "message": "Let me check.", "params": {"issueDescription": "timeout errors", "logContent": null, "repoPath": "/repo", "branch": "main", "timeWindow": "last 2h"}}
                 """;
     when(llmProvider.analyze(anyString())).thenReturn(llmResponse);
-    when(rcaService.analyze(any()))
+    when(rcaService.analyze(any(), anyString()))
         .thenReturn(
             new RcaResponse(
                 "Connection pool exhausted",
@@ -166,7 +166,7 @@ class ChatServiceTest {
                 {"action": "analyze", "message": "Checking...", "params": {"issueDescription": "error", "logContent": null, "repoPath": null, "branch": null, "timeWindow": null}}
                 """;
     when(llmProvider.analyze(anyString())).thenReturn(llmResponse);
-    when(rcaService.analyze(any()))
+    when(rcaService.analyze(any(), anyString()))
         .thenThrow(
             new RcaException.RepoResolutionFailed(
                 "/missing-repo", new RuntimeException("clone failed")));
@@ -327,7 +327,7 @@ class ChatServiceTest {
                 {"action": "analyze", "message": "Analyzing...", "params": {"issueDescription": "NPE", "logContent": "err", "repoPath": null, "branch": null, "timeWindow": null}}
                 """;
     when(llmProvider.analyze(anyString())).thenReturn(analyzeJson);
-    when(rcaService.analyze(any()))
+    when(rcaService.analyze(any(), anyString()))
         .thenReturn(
             new RcaResponse(
                 "Null pointer in UserService",
@@ -432,7 +432,7 @@ class ChatServiceTest {
     ChatResponse response = chatService.chat(new ChatRequest("test", null));
 
     assertThat(response.action()).isNull();
-    verify(rcaService, never()).analyze(any());
+    verify(rcaService, never()).analyze(any(), anyString());
   }
 
   @Test
