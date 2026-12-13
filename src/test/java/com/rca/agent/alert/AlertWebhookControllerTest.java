@@ -1,12 +1,19 @@
 package com.rca.agent.alert;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -24,7 +31,10 @@ class AlertWebhookControllerTest {
 
   @Test
   void github_passesHeadersAndRawBody() throws Exception {
-    when(alertService.handleGitHub(eq("workflow_run"), eq("sha256=abc"), any()))
+    when(alertService.handleGitHub(
+            eq("workflow_run"),
+            eq("sha256=abc"),
+            argThat(b -> "{\"action\":\"completed\"}".equals(new String(b, UTF_8)))))
         .thenReturn(
             new WebhookResult(202, Map.of("status", "accepted", "source", "github-actions")));
 
@@ -57,12 +67,40 @@ class AlertWebhookControllerTest {
 
   @Test
   void missingHeadersAndBody_stillReachService() throws Exception {
-    when(alertService.handleGitHub(null, null, null))
+    when(alertService.handleGitHub(isNull(), isNull(), argThat(b -> b != null && b.length == 0)))
         .thenReturn(new WebhookResult(404, Map.of("code", "WebhookDisabled", "error", "off")));
 
     mockMvc
         .perform(post("/api/v1/rca/webhooks/github"))
         .andExpect(status().isNotFound())
         .andExpect(jsonPath("$.code").value("WebhookDisabled"));
+  }
+
+  @Test
+  void bodyOverLimit_isRejectedWithoutReachingHandler() throws Exception {
+    when(alertService.rejectOversizedSentry())
+        .thenReturn(new WebhookResult(413, Map.of("code", "PayloadTooLarge", "error", "big")));
+
+    mockMvc
+        .perform(
+            post("/api/v1/rca/webhooks/sentry")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(new byte[AlertService.MAX_BODY_BYTES + 1]))
+        .andExpect(status().isPayloadTooLarge())
+        .andExpect(jsonPath("$.code").value("PayloadTooLarge"));
+    verify(alertService, never()).handleSentry(any(), any(), any());
+  }
+
+  @Test
+  void readBounded_trustsDeclaredLengthAndStopsAtLimit() throws Exception {
+    HttpServletRequest declaredTooBig = org.mockito.Mockito.mock(HttpServletRequest.class);
+    when(declaredTooBig.getContentLengthLong()).thenReturn(AlertService.MAX_BODY_BYTES + 1L);
+    assertThat(AlertWebhookController.readBounded(declaredTooBig)).isNull();
+    verify(declaredTooBig, never()).getInputStream();
+
+    org.springframework.mock.web.MockHttpServletRequest ok =
+        new org.springframework.mock.web.MockHttpServletRequest();
+    ok.setContent("{}".getBytes(UTF_8));
+    assertThat(AlertWebhookController.readBounded(ok)).isEqualTo("{}".getBytes(UTF_8));
   }
 }
