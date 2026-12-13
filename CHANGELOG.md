@@ -12,6 +12,7 @@
 
 ### Added
 
+- Postmortem drafts: `GET /api/v1/rca/analyses/{id}/postmortem` renders a saved analysis as Markdown (summary table, root cause, evidence, related commits, code, action-item checklist, review and similar past incidents); `download=true` saves it as `rca-<id>.md`
 - Similar past incidents: `GET /api/v1/rca/analyses/{id}/similar` ranks saved analyses by TF-IDF similarity of issue, root cause, evidence, file names and review notes; new analyses get up to 3 similar reviewed past incidents in their prompt (`RCA_PAST_INCIDENTS_IN_PROMPT`, on by default; never in evaluation runs)
 - Reviews of saved analyses: `PUT`/`DELETE /api/v1/rca/analyses/{id}/feedback` records whether an analysis was correct, partly correct or wrong, with an optional note; `GET /api/v1/rca/analyses?feedback=` filters by review and `GET /api/v1/rca/analyses/stats` reports accuracy
 - Evaluation set: 10 past-incident cases under `src/main/resources/eval/incidents/`, scored by `POST /api/v1/rca/eval/runs` (off unless `RCA_EVAL_ENABLED=true`); extra cases from `RCA_EVAL_DIR`

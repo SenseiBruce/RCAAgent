@@ -6,6 +6,9 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.hamcrest.Matchers.containsString;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -281,6 +284,41 @@ class HistoryControllerTest {
 
     mockMvc
         .perform(get("/api/v1/rca/analyses/missing/similar"))
+        .andExpect(status().isNotFound())
+        .andExpect(jsonPath("$.code").value("AnalysisNotFound"));
+  }
+
+  @Test
+  void postmortem_returnsMarkdownInline() throws Exception {
+    when(history.find("id-1")).thenReturn(Optional.of(record(null)));
+    when(history.similarTo("id-1", 3)).thenReturn(Optional.of(List.of()));
+
+    mockMvc
+        .perform(get("/api/v1/rca/analyses/id-1/postmortem"))
+        .andExpect(status().isOk())
+        .andExpect(content().contentTypeCompatibleWith("text/markdown"))
+        .andExpect(header().doesNotExist("Content-Disposition"))
+        .andExpect(content().string(containsString("# Postmortem: NPE on login")));
+  }
+
+  @Test
+  void postmortem_download_setsAttachmentFileName() throws Exception {
+    when(history.find("id-1")).thenReturn(Optional.of(record(null)));
+    when(history.similarTo("id-1", 3)).thenReturn(Optional.empty());
+
+    mockMvc
+        .perform(get("/api/v1/rca/analyses/id-1/postmortem").param("download", "true"))
+        .andExpect(status().isOk())
+        .andExpect(header().string("Content-Disposition", containsString("attachment")))
+        .andExpect(header().string("Content-Disposition", containsString("rca-id-1.md")));
+  }
+
+  @Test
+  void postmortem_unknownId_returns404() throws Exception {
+    when(history.find("missing")).thenReturn(Optional.empty());
+
+    mockMvc
+        .perform(get("/api/v1/rca/analyses/missing/postmortem"))
         .andExpect(status().isNotFound())
         .andExpect(jsonPath("$.code").value("AnalysisNotFound"));
   }
