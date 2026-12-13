@@ -23,6 +23,7 @@ class SentryAlertParserTest {
         "data": {
           "event": {
             "title": "NullPointerException: user is null",
+            "issue_id": "42",
             "culprit": "com.acme.UserService in login",
             "level": "error",
             "datetime": "2026-12-13T10:00:00.123Z",
@@ -132,7 +133,7 @@ class SentryAlertParserTest {
     assertThat(event.logContent())
         .isEqualTo("2026-12-13T08:00:00Z ERROR TypeError: x is undefined");
     assertThat(event.link()).isEqualTo("https://acme.sentry.io/issues/7/");
-    assertThat(event.fingerprint()).isEqualTo("sentry|TypeError: x is undefined|checkout.js");
+    assertThat(event.fingerprint()).isNull();
   }
 
   @Test

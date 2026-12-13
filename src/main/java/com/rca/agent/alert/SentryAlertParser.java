@@ -84,7 +84,7 @@ public final class SentryAlertParser {
         when.minus(LOOKBACK) + " to " + when.plus(Duration.ofHours(1)),
         blankToNull(event.path("web_url").asText(null)),
         null,
-        fingerprint(event.path("issue_id"), title, culprit));
+        fingerprint(event.path("issue_id")));
   }
 
   private static AlertEvent fromIssue(JsonNode issue, String repo, String branch) {
@@ -102,17 +102,17 @@ public final class SentryAlertParser {
         firstSeen.minus(LOOKBACK) + " to " + firstSeen.plus(Duration.ofHours(1)),
         blankToNull(issue.path("web_url").asText(issue.path("permalink").asText(null))),
         null,
-        fingerprint(issue.path("id"), title, culprit));
+        fingerprint(issue.path("id")));
   }
 
   /**
    * Alerts for the same Sentry issue are repeats, whether they come from an alert rule or the new
-   * issue webhook. Without an issue id, the title and culprit stand in for it.
+   * issue webhook. Without an issue id there is no fingerprint, because issues in different
+   * projects can share a title and culprit.
    */
-  private static String fingerprint(JsonNode issueId, String title, String culprit) {
+  private static String fingerprint(JsonNode issueId) {
     String id = issueId.asText("");
-    if (!id.isBlank()) return SOURCE + "|issue|" + id;
-    return SOURCE + "|" + title + "|" + culprit;
+    return id.isBlank() ? null : SOURCE + "|issue|" + id;
   }
 
   private static String frameLine(JsonNode frame) {

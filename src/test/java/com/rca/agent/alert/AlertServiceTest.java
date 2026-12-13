@@ -358,6 +358,16 @@ class AlertServiceTest {
     verify(rcaService, times(1)).analyze(any(), eq("sentry"));
   }
 
+  @Test
+  void sentry_withoutIssueId_isNeverTreatedAsARepeat() {
+    byte[] body = bytes(SentryAlertParserTest.EVENT_ALERT.replace("\"issue_id\": \"42\",", ""));
+    String sig = WebhookSignatures.hmacHex(SENTRY_SECRET, body);
+    service.handleSentry("event_alert", sig, body);
+
+    assertThat(service.handleSentry("event_alert", sig, body).status()).isEqualTo(202);
+    verify(rcaService, times(2)).analyze(any(), eq("sentry"));
+  }
+
   /** A clock the tests can move forward. */
   private static final class MutableClock extends Clock {
     private Instant now;
