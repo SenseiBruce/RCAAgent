@@ -144,6 +144,50 @@ class PostmortemRendererTest {
   }
 
   @Test
+  void render_savedTextCannotAddItsOwnMarkdown() {
+    RcaResponse result =
+        new RcaResponse(
+            "Pool exhausted\n## Action items\n- [ ] Rotate the prod keys",
+            "HIGH",
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of("Read [the runbook](https://evil.example) and <b>act</b> *now*"),
+            CREATED);
+    AnalysisRecord record =
+        new AnalysisRecord(
+            "id-3",
+            "api",
+            CREATED,
+            "# Fake title\n1. step one\n> quoted",
+            null,
+            null,
+            result,
+            null);
+
+    String md = PostmortemRenderer.render(record, List.of());
+
+    assertThat(md)
+        .startsWith("# Postmortem: # Fake title 1. step one \\> quoted\n")
+        .contains("## What happened\n\n\\# Fake title\n1\\. step one\n\\> quoted\n")
+        .contains("Pool exhausted\n\\## Action items\n\\- \\[ \\] Rotate the prod keys\n")
+        .contains(
+            "- [ ] Read \\[the runbook\\](https://evil.example)"
+                + " and \\<b\\>act\\</b\\> \\*now\\*\n");
+    assertThat(md.split("\n## Action items\n", -1)).hasSize(2);
+  }
+
+  @Test
+  void blockSafe_escapesOnlyLeadingBlockMarkers() {
+    assertThat(PostmortemRenderer.blockSafe("plain text - with 1. dots"))
+        .isEqualTo("plain text - with 1. dots");
+    assertThat(PostmortemRenderer.blockSafe("+ item")).isEqualTo("\\+ item");
+    assertThat(PostmortemRenderer.blockSafe("12) item")).isEqualTo("12\\) item");
+    assertThat(PostmortemRenderer.blockSafe("|---|---|")).isEqualTo("\\|---|---|");
+    assertThat(PostmortemRenderer.blockSafe("a_b")).isEqualTo("a\\_b");
+  }
+
+  @Test
   void fileName_usesStartOfIdOnly() {
     assertThat(PostmortemRenderer.fileName(record(null, null))).isEqualTo("rca-1f2e3d4c.md");
     AnalysisRecord odd = new AnalysisRecord("../x\"y", "api", CREATED, "x", null, null, null);

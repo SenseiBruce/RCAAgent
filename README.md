@@ -179,7 +179,7 @@ New analyses learn from reviewed ones. When an analysis from `/analyze`, chat or
 
 ### Postmortem drafts
 
-`GET /api/v1/rca/analyses/{id}/postmortem` turns a saved analysis into a Markdown postmortem you can paste into a doc, wiki or ticket: a summary table (severity, time, source, repository, review), what happened, the root cause, the log evidence, related commits, the code at the error locations, the recommendations as an action-item checklist, the review note and up to 3 similar past incidents. Add `download=true` to get it as `rca-<id>.md`. It is a draft: read it before you share it.
+`GET /api/v1/rca/analyses/{id}/postmortem` turns a saved analysis into a Markdown postmortem you can paste into a doc, wiki or ticket: a summary table (severity, time, source, repository, review), what happened, the root cause, the log evidence, related commits, the code at the error locations, the recommendations as an action-item checklist, the review note and up to 3 similar past incidents. Issue text, root causes, recommendations and notes are escaped, so Markdown inside them shows as plain text and can't add headings, links or action items of its own. Add `download=true` to get it as `rca-<id>.md`. It is a draft: read it before you share it.
 
 ```bash
 curl -s -OJ 'http://localhost:8080/api/v1/rca/analyses/<analysisId>/postmortem?download=true'

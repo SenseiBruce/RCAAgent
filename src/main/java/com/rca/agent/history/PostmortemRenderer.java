@@ -22,6 +22,8 @@ public final class PostmortemRenderer {
   private static final DateTimeFormatter DAY =
       DateTimeFormatter.ofPattern("yyyy-MM-dd").withZone(ZoneOffset.UTC);
   private static final Pattern BACKTICKS = Pattern.compile("`+");
+  private static final Pattern INLINE_MARKUP = Pattern.compile("[\\\\`*_\\[\\]<>~]");
+  private static final Pattern BLOCK_MARKER = Pattern.compile("^(\\d+)([.)])|^([#>+=|-])");
   private static final int TITLE_LENGTH = 120;
 
   private PostmortemRenderer() {}
@@ -63,9 +65,9 @@ public final class PostmortemRenderer {
         md.append("- ")
             .append(code(c.commitId()))
             .append(' ')
-            .append(oneLine(c.message()))
+            .append(inline(c.message()))
             .append(" (")
-            .append(oneLine(c.author()))
+            .append(inline(c.author()))
             .append(", ")
             .append(format(TIME, c.timestamp()))
             .append(')');
@@ -91,7 +93,7 @@ public final class PostmortemRenderer {
 
     section(md, "Action items");
     if (result != null && notEmpty(result.recommendations())) {
-      result.recommendations().forEach(r -> md.append("- [ ] ").append(oneLine(r)).append('\n'));
+      result.recommendations().forEach(r -> md.append("- [ ] ").append(inline(r)).append('\n'));
     } else {
       md.append("- [ ] Add the follow-up work here\n");
     }
@@ -101,7 +103,8 @@ public final class PostmortemRenderer {
       section(md, "Review");
       md.append(review(feedback)).append(".\n");
       if (feedback.note() != null) {
-        md.append('\n').append(feedback.note().strip()).append('\n');
+        md.append('\n');
+        paragraph(md, feedback.note());
       }
     }
 
@@ -111,9 +114,9 @@ public final class PostmortemRenderer {
         md.append("- ")
             .append(format(DAY, s.createdAt()))
             .append(": ")
-            .append(oneLine(s.issueDescription()))
+            .append(inline(s.issueDescription()))
             .append(" (")
-            .append(s.severity() == null ? "no severity" : s.severity())
+            .append(s.severity() == null ? "no severity" : inline(s.severity()))
             .append(s.feedback() == null ? "" : ", " + label(s.feedback()).toLowerCase(Locale.ROOT))
             .append(", analysis ")
             .append(code(s.id()))
@@ -143,7 +146,34 @@ public final class PostmortemRenderer {
   }
 
   private static void paragraph(StringBuilder md, String text) {
-    md.append(text == null || text.isBlank() ? "_Not recorded._" : text.strip()).append('\n');
+    if (text == null || text.isBlank()) {
+      md.append("_Not recorded._\n");
+      return;
+    }
+    for (String line : text.strip().split("\\R")) {
+      md.append(blockSafe(line.strip())).append('\n');
+    }
+  }
+
+  /**
+   * Escapes a line of saved text so it reads as plain text: no headings, quotes, lists, tables,
+   * links, emphasis or HTML of its own.
+   */
+  static String blockSafe(String line) {
+    String escaped = escapeInline(line);
+    Matcher m = BLOCK_MARKER.matcher(escaped);
+    if (!m.find()) return escaped;
+    if (m.group(1) != null) return m.group(1) + "\\" + escaped.substring(m.group(1).length());
+    return "\\" + escaped;
+  }
+
+  /** One line of saved text, escaped so it reads as plain text inside a line of Markdown. */
+  static String inline(String text) {
+    return escapeInline(oneLine(text));
+  }
+
+  private static String escapeInline(String text) {
+    return INLINE_MARKUP.matcher(text).replaceAll(m -> Matcher.quoteReplacement("\\" + m.group()));
   }
 
   private static void row(StringBuilder md, String name, String value) {
@@ -152,7 +182,7 @@ public final class PostmortemRenderer {
   }
 
   private static String cell(String value) {
-    return oneLine(value).replace("|", "\\|");
+    return inline(value).replace("|", "\\|");
   }
 
   private static String repository(AnalysisRecord record) {
@@ -186,7 +216,8 @@ public final class PostmortemRenderer {
   private static String title(String text) {
     String line = oneLine(text);
     if (line.isEmpty()) return "Untitled incident";
-    return line.length() <= TITLE_LENGTH ? line : line.substring(0, TITLE_LENGTH - 1) + "…";
+    return escapeInline(
+        line.length() <= TITLE_LENGTH ? line : line.substring(0, TITLE_LENGTH - 1) + "…");
   }
 
   private static String oneLine(String text) {
