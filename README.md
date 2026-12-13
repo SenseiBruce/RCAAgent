@@ -100,6 +100,10 @@ See [`.env.example`](.env.example) for every environment variable. Common values
 | `RCA_HISTORY_ENABLED` | Save each analysis so it can be listed and reopened | `true` |
 | `RCA_HISTORY_DIR` | Directory for saved analyses (one JSON file each); blank keeps them in memory only | empty |
 | `RCA_HISTORY_MAX_ENTRIES` | Oldest analyses are dropped past this count | `500` |
+| `GITHUB_WEBHOOK_SECRET` | Turns on the GitHub Actions webhook; must match the secret set on the GitHub webhook | empty (off) |
+| `SENTRY_WEBHOOK_SECRET` | Turns on the Sentry webhook; the Sentry integration's client secret | empty (off) |
+| `SENTRY_REPO_URL` / `SENTRY_REPO_BRANCH` | Repository and branch to analyze for Sentry alerts | `GIT_REPO_URL`, default branch |
+| `SLACK_WEBHOOK_URL` | Slack incoming webhook (https) that receives each alert's result | empty (off) |
 | `VITE_API_PROXY` | Vite dev-server proxy target for the API | `http://localhost:8080` |
 
 ## API
@@ -111,6 +115,8 @@ Machine-readable schema: [docs/openapi.yaml](docs/openapi.yaml). Request bodies 
 | `POST` | `/api/v1/rca/analyze` | Root cause analysis (`issueDescription` required) |
 | `GET` | `/api/v1/rca/analyses` | Saved analyses, newest first (`q`, `severity`, `limit`) |
 | `GET` | `/api/v1/rca/analyses/{id}` | One saved analysis in full |
+| `POST` | `/api/v1/rca/webhooks/github` | GitHub `workflow_run` webhook; failed runs start an analysis |
+| `POST` | `/api/v1/rca/webhooks/sentry` | Sentry alert-rule and new-issue webhook |
 | `POST` | `/api/v1/rca/chat` | Conversational RCA |
 | `POST` | `/api/v1/rca/fix` | Generate a fix PR (`X-GitHub-Token` header) |
 | `GET` | `/api/v1/rca/health` | Liveness string |
@@ -133,6 +139,15 @@ Every analysis from `/analyze` and from chat is saved, and the response carries 
 curl -s 'http://localhost:8080/api/v1/rca/analyses?q=login&severity=HIGH&limit=10'
 curl -s http://localhost:8080/api/v1/rca/analyses/<analysisId>
 ```
+
+### Alert webhooks
+
+Alerts can start an analysis on their own. Each webhook stays off until its secret is set, checks the HMAC-SHA256 signature on every delivery, and answers `202` once the analysis is queued (`503` if too many are already queued, so the sender retries). The result is saved to history and, when `SLACK_WEBHOOK_URL` is set, posted to Slack with the severity, root cause, first recommendation and a link back to the alert.
+
+- **GitHub Actions:** add a repository or organization webhook pointing at `/api/v1/rca/webhooks/github`, content type `application/json`, with the "Workflow runs" event and your `GITHUB_WEBHOOK_SECRET`. Failed or timed-out runs are analyzed against the run's repository and branch, looking at commits from the 24 hours before the run. When `GITHUB_TOKEN` can read Actions, the tail of each failed job's log (`GITHUB_WEBHOOK_MAX_LOG_LINES`, default 300) is included.
+- **Sentry:** create an internal integration with the webhook URL `/api/v1/rca/webhooks/sentry`, turn on "Alert Rule Action" and the issue webhook, and set `SENTRY_WEBHOOK_SECRET` to its client secret. Add the integration as an action on an alert rule. The event's stack trace becomes the log input, so the analysis can open the failing lines in `SENTRY_REPO_URL`.
+
+`rca.alerts.received` (tags `source`, `outcome`) counts deliveries in `/actuator/prometheus`.
 
 ## Project layout
 

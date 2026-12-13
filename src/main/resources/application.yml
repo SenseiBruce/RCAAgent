@@ -31,6 +31,20 @@ rca:
     enabled: ${RCA_HISTORY_ENABLED:true}
     dir: ${RCA_HISTORY_DIR:}
     max-entries: ${RCA_HISTORY_MAX_ENTRIES:500}
+  alerts:
+    workers: ${RCA_ALERTS_WORKERS:2}
+    queue-capacity: ${RCA_ALERTS_QUEUE_CAPACITY:20}
+    github:
+      secret: ${GITHUB_WEBHOOK_SECRET:}
+      api-url: ${GITHUB_API_URL:https://api.github.com}
+      fetch-logs: ${GITHUB_WEBHOOK_FETCH_LOGS:true}
+      max-log-lines: ${GITHUB_WEBHOOK_MAX_LOG_LINES:300}
+    sentry:
+      secret: ${SENTRY_WEBHOOK_SECRET:}
+      repo-url: ${SENTRY_REPO_URL:}
+      branch: ${SENTRY_REPO_BRANCH:}
+    slack:
+      webhook-url: ${SLACK_WEBHOOK_URL:}
 
 logging:
   level:

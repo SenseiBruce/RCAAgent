@@ -1,0 +1,261 @@
+package com.rca.agent.alert;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+import com.rca.agent.config.RcaProperties;
+import com.rca.agent.model.RcaRequest;
+import com.rca.agent.model.RcaResponse;
+import com.rca.agent.service.RcaService;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.List;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+class AlertServiceTest {
+
+  private static final String GH_SECRET = "gh-secret";
+  private static final String SENTRY_SECRET = "sentry-secret";
+
+  private RcaProperties properties;
+  private RcaService rcaService;
+  private GitHubActionsLogFetcher logFetcher;
+  private SlackNotifier slack;
+  private DirectExecutorService executor;
+  private SimpleMeterRegistry meters;
+  private AlertService service;
+
+  private final RcaResponse result =
+      new RcaResponse(
+              "Null user",
+              "HIGH",
+              List.of(),
+              List.of(),
+              List.of(),
+              List.of("Add a check"),
+              Instant.now())
+          .withAnalysisId("id-1");
+
+  @BeforeEach
+  void setUp() {
+    properties = new RcaProperties();
+    properties.getAlerts().getGithub().setSecret(GH_SECRET);
+    properties.getAlerts().getSentry().setSecret(SENTRY_SECRET);
+    rcaService = mock(RcaService.class);
+    logFetcher = mock(GitHubActionsLogFetcher.class);
+    slack = mock(SlackNotifier.class);
+    executor = new DirectExecutorService();
+    meters = new SimpleMeterRegistry();
+    service = new AlertService(properties, rcaService, logFetcher, slack, meters, executor);
+    when(rcaService.analyze(any(), anyString())).thenReturn(result);
+  }
+
+  private static byte[] bytes(String s) {
+    return s.getBytes(StandardCharsets.UTF_8);
+  }
+
+  private static String ghSig(byte[] body) {
+    return "sha256=" + WebhookSignatures.hmacHex(GH_SECRET, body);
+  }
+
+  private double count(String source, String outcome) {
+    var counter =
+        meters.find("rca.alerts.received").tags("source", source, "outcome", outcome).counter();
+    return counter == null ? 0 : counter.count();
+  }
+
+  @Test
+  void github_failedRun_fetchesLogsAnalyzesAndPostsToSlack() {
+    byte[] body = bytes(GitHubWorkflowRunParserTest.payload("completed", "failure"));
+    when(logFetcher.fetchFailedJobLogs(new AlertEvent.WorkflowRun("acme/shop", 123456789L)))
+        .thenReturn("2026-12-13T10:00:00Z ERROR test failed");
+
+    WebhookResult answer = service.handleGitHub("workflow_run", ghSig(body), body);
+
+    assertThat(answer.status()).isEqualTo(202);
+    assertThat(answer.body()).containsEntry("status", "accepted");
+    verify(rcaService)
+        .analyze(
+            argThat(
+                (RcaRequest r) ->
+                    r.issueDescription().contains("'CI' failure in acme/shop")
+                        && r.logContent().equals("2026-12-13T10:00:00Z ERROR test failed")
+                        && r.repoPath().equals("https://github.com/acme/shop.git")
+                        && r.branch().equals("feature/login")),
+            eq("github-actions"));
+    verify(slack).notifyResult(any(AlertEvent.class), eq(result));
+    assertThat(count("github-actions", "accepted")).isEqualTo(1);
+  }
+
+  @Test
+  void github_ping_returnsPong() {
+    byte[] body = bytes("{\"zen\":\"hi\"}");
+    WebhookResult answer = service.handleGitHub("ping", ghSig(body), body);
+    assertThat(answer.status()).isEqualTo(200);
+    assertThat(answer.body()).containsEntry("status", "pong");
+    verifyNoInteractions(rcaService);
+  }
+
+  @Test
+  void github_otherEventsAndSuccessfulRuns_areIgnored() {
+    byte[] push = bytes("{}");
+    assertThat(service.handleGitHub("push", ghSig(push), push).body())
+        .containsEntry("status", "ignored");
+
+    byte[] ok = bytes(GitHubWorkflowRunParserTest.payload("completed", "success"));
+    WebhookResult answer = service.handleGitHub("workflow_run", ghSig(ok), ok);
+    assertThat(answer.status()).isEqualTo(200);
+    assertThat(answer.body()).containsEntry("status", "ignored");
+    verifyNoInteractions(rcaService);
+  }
+
+  @Test
+  void github_badSignature_isRejected() {
+    byte[] body = bytes(GitHubWorkflowRunParserTest.payload("completed", "failure"));
+    WebhookResult answer = service.handleGitHub("workflow_run", "sha256=deadbeef", body);
+    assertThat(answer.status()).isEqualTo(401);
+    assertThat(answer.body()).containsEntry("code", "BadSignature");
+    assertThat(service.handleGitHub("workflow_run", null, body).status()).isEqualTo(401);
+    verifyNoInteractions(rcaService);
+    assertThat(count("github-actions", "bad_signature")).isEqualTo(2);
+  }
+
+  @Test
+  void github_withoutSecret_isDisabled() {
+    properties.getAlerts().getGithub().setSecret(" ");
+    byte[] body = bytes("{}");
+    WebhookResult answer = service.handleGitHub("workflow_run", ghSig(body), body);
+    assertThat(answer.status()).isEqualTo(404);
+    assertThat(answer.body()).containsEntry("code", "WebhookDisabled");
+  }
+
+  @Test
+  void github_emptyOversizedOrMalformedBodies_areRejected() {
+    assertThat(service.handleGitHub("workflow_run", "sha256=x", null).status()).isEqualTo(400);
+    assertThat(service.handleGitHub("workflow_run", "sha256=x", new byte[0]).status())
+        .isEqualTo(400);
+    assertThat(
+            service
+                .handleGitHub("workflow_run", "sha256=x", new byte[AlertService.MAX_BODY_BYTES + 1])
+                .status())
+        .isEqualTo(413);
+
+    byte[] notJson = bytes("not json");
+    WebhookResult answer = service.handleGitHub("workflow_run", ghSig(notJson), notJson);
+    assertThat(answer.status()).isEqualTo(400);
+    assertThat(answer.body()).containsEntry("code", "MalformedJson");
+
+    byte[] array = bytes("[1,2]");
+    assertThat(service.handleGitHub("workflow_run", ghSig(array), array).status()).isEqualTo(400);
+  }
+
+  @Test
+  void queueFull_returns503() {
+    executor.reject = true;
+    byte[] body = bytes(GitHubWorkflowRunParserTest.payload("completed", "failure"));
+    WebhookResult answer = service.handleGitHub("workflow_run", ghSig(body), body);
+    assertThat(answer.status()).isEqualTo(503);
+    assertThat(answer.body()).containsEntry("code", "Busy");
+    verifyNoInteractions(rcaService);
+  }
+
+  @Test
+  void analysisFailure_isPostedToSlack() {
+    when(rcaService.analyze(any(), anyString())).thenThrow(new IllegalStateException("LLM down"));
+    byte[] body = bytes(GitHubWorkflowRunParserTest.payload("completed", "failure"));
+
+    WebhookResult answer = service.handleGitHub("workflow_run", ghSig(body), body);
+
+    assertThat(answer.status()).isEqualTo(202);
+    verify(slack).notifyFailure(any(AlertEvent.class), eq("LLM down"));
+    verify(slack, never()).notifyResult(any(), any());
+  }
+
+  @Test
+  void sentry_eventAlert_usesConfiguredRepoAndBranch() {
+    properties.getAlerts().getSentry().setRepoUrl("https://github.com/acme/shop.git");
+    properties.getAlerts().getSentry().setBranch("release");
+    byte[] body = bytes(SentryAlertParserTest.EVENT_ALERT);
+
+    WebhookResult answer =
+        service.handleSentry("event_alert", WebhookSignatures.hmacHex(SENTRY_SECRET, body), body);
+
+    assertThat(answer.status()).isEqualTo(202);
+    verify(rcaService)
+        .analyze(
+            argThat(
+                (RcaRequest r) ->
+                    r.repoPath().equals("https://github.com/acme/shop.git")
+                        && r.branch().equals("release")
+                        && r.logContent().contains("UserService.java:42")),
+            eq("sentry"));
+    verifyNoInteractions(logFetcher);
+    verify(slack).notifyResult(any(AlertEvent.class), eq(result));
+  }
+
+  @Test
+  void sentry_fallsBackToDefaultRepoUrl() {
+    properties.getGit().setRepoUrl("https://github.com/acme/default.git");
+    byte[] body = bytes(SentryAlertParserTest.EVENT_ALERT);
+
+    service.handleSentry("event_alert", WebhookSignatures.hmacHex(SENTRY_SECRET, body), body);
+
+    verify(rcaService)
+        .analyze(
+            argThat((RcaRequest r) -> "https://github.com/acme/default.git".equals(r.repoPath())),
+            eq("sentry"));
+  }
+
+  @Test
+  void sentry_badSignatureOrIgnoredResource() {
+    byte[] body = bytes(SentryAlertParserTest.EVENT_ALERT);
+    assertThat(service.handleSentry("event_alert", "00", body).status()).isEqualTo(401);
+
+    byte[] install = bytes("{\"action\":\"created\",\"data\":{}}");
+    WebhookResult answer =
+        service.handleSentry(
+            "installation", WebhookSignatures.hmacHex(SENTRY_SECRET, install), install);
+    assertThat(answer.status()).isEqualTo(200);
+    assertThat(answer.body()).containsEntry("status", "ignored");
+
+    byte[] bad = bytes("{oops");
+    assertThat(
+            service
+                .handleSentry("event_alert", WebhookSignatures.hmacHex(SENTRY_SECRET, bad), bad)
+                .status())
+        .isEqualTo(400);
+    verifyNoInteractions(rcaService);
+  }
+
+  @Test
+  void sentry_withoutSecret_isDisabled() {
+    properties.getAlerts().getSentry().setSecret(null);
+    assertThat(service.handleSentry("event_alert", "x", bytes("{}")).status()).isEqualTo(404);
+  }
+
+  @Test
+  void shutdown_stopsExecutor() {
+    service.shutdown();
+    assertThat(executor.isShutdown()).isTrue();
+  }
+
+  @Test
+  void springConstructor_buildsBoundedPool() throws Exception {
+    AlertService real =
+        new AlertService(properties, rcaService, logFetcher, slack, new SimpleMeterRegistry());
+    byte[] body = bytes(GitHubWorkflowRunParserTest.payload("completed", "failure"));
+    assertThat(real.handleGitHub("workflow_run", ghSig(body), body).status()).isEqualTo(202);
+    real.shutdown();
+    verify(rcaService, org.mockito.Mockito.timeout(5000)).analyze(any(), eq("github-actions"));
+  }
+}
