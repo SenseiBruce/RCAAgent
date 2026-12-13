@@ -3,6 +3,8 @@ import type { FormEvent } from 'react'
 import { maskSecrets } from './maskSecrets'
 import { severityClass } from './severity'
 
+export type Verdict = 'CORRECT' | 'PARTIAL' | 'WRONG'
+
 export interface AnalysisSummary {
   id: string
   source: string
@@ -10,6 +12,28 @@ export interface AnalysisSummary {
   issueDescription: string
   severity: string | null
   rootCause: string | null
+  feedback?: Verdict | null
+}
+
+export interface AnalysisFeedback {
+  verdict: Verdict
+  note: string | null
+  reviewedAt: string
+}
+
+interface FeedbackStats {
+  total: number
+  reviewed: number
+  accuracy: number | null
+}
+
+interface SimilarAnalysis {
+  id: string
+  createdAt: string
+  issueDescription: string
+  severity: string | null
+  feedback: Verdict | null
+  score: number
 }
 
 interface SavedResult {
@@ -29,14 +53,62 @@ export interface AnalysisRecord {
   repoPath: string | null
   branch: string | null
   result: SavedResult
+  feedback?: AnalysisFeedback | null
 }
 
 const SEVERITIES = ['', 'CRITICAL', 'HIGH', 'MEDIUM', 'LOW']
 
-async function fetchSummaries(q: string, sev: string): Promise<AnalysisSummary[]> {
+const VERDICTS: { value: Verdict; label: string }[] = [
+  { value: 'CORRECT', label: 'Correct' },
+  { value: 'PARTIAL', label: 'Partly correct' },
+  { value: 'WRONG', label: 'Wrong' }
+]
+
+const REVIEW_FILTERS = [
+  { value: '', label: 'All reviews' },
+  { value: 'none', label: 'Not reviewed' },
+  { value: 'reviewed', label: 'Reviewed' },
+  ...VERDICTS.map((v) => ({ value: v.value.toLowerCase(), label: v.label }))
+]
+
+const NOTE_LIMIT = 2000
+
+function verdictLabel(verdict: Verdict): string {
+  return VERDICTS.find((v) => v.value === verdict)?.label ?? verdict
+}
+
+function isStats(value: unknown): value is FeedbackStats {
+  const v = value as FeedbackStats | null
+  return typeof v?.reviewed === 'number' && typeof v?.total === 'number'
+}
+
+async function fetchStats(): Promise<FeedbackStats | null> {
+  try {
+    const response = await fetch('/api/v1/rca/analyses/stats')
+    if (!response.ok) return null
+    const body: unknown = await response.json()
+    return isStats(body) ? body : null
+  } catch {
+    return null
+  }
+}
+
+async function fetchSimilar(id: string): Promise<SimilarAnalysis[]> {
+  try {
+    const response = await fetch(`/api/v1/rca/analyses/${encodeURIComponent(id)}/similar?limit=5`)
+    if (!response.ok) return []
+    const body: unknown = await response.json()
+    return Array.isArray(body) ? (body as SimilarAnalysis[]) : []
+  } catch {
+    return []
+  }
+}
+
+async function fetchSummaries(q: string, sev: string, review = ''): Promise<AnalysisSummary[]> {
   const params = new URLSearchParams({ limit: '50' })
   if (q.trim()) params.set('q', q.trim())
   if (sev) params.set('severity', sev)
+  if (review) params.set('feedback', review)
   const response = await fetch(`/api/v1/rca/analyses?${params.toString()}`)
   if (!response.ok) throw new Error(`HTTP ${response.status}`)
   return (await response.json()) as AnalysisSummary[]
@@ -55,13 +127,20 @@ export default function HistoryPanel({ onClose }: { onClose: () => void }) {
   const [items, setItems] = useState<AnalysisSummary[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [review, setReview] = useState('')
   const [selected, setSelected] = useState<AnalysisRecord | null>(null)
+  const [similar, setSimilar] = useState<SimilarAnalysis[]>([])
+  const [stats, setStats] = useState<FeedbackStats | null>(null)
+  const [verdict, setVerdict] = useState<Verdict | null>(null)
+  const [note, setNote] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [reviewMessage, setReviewMessage] = useState<string | null>(null)
 
-  const load = useCallback(async (q: string, sev: string) => {
+  const load = useCallback(async (q: string, sev: string, rev: string) => {
     setLoading(true)
     setError(null)
     try {
-      setItems(await fetchSummaries(q, sev))
+      setItems(await fetchSummaries(q, sev, rev))
     } catch {
       setError('Could not load past analyses.')
       setItems([])
@@ -82,6 +161,9 @@ export default function HistoryPanel({ onClose }: { onClose: () => void }) {
       .finally(() => {
         if (active) setLoading(false)
       })
+    void fetchStats().then((data) => {
+      if (active) setStats(data)
+    })
     return () => {
       active = false
     }
@@ -100,7 +182,13 @@ export default function HistoryPanel({ onClose }: { onClose: () => void }) {
     try {
       const response = await fetch(`/api/v1/rca/analyses/${encodeURIComponent(id)}`)
       if (!response.ok) throw new Error(`HTTP ${response.status}`)
-      setSelected((await response.json()) as AnalysisRecord)
+      const record = (await response.json()) as AnalysisRecord
+      setSelected(record)
+      setVerdict(record.feedback?.verdict ?? null)
+      setNote(record.feedback?.note ?? '')
+      setReviewMessage(null)
+      setSimilar([])
+      setSimilar(await fetchSimilar(record.id))
     } catch {
       setError('Could not open that analysis.')
     }
@@ -108,7 +196,58 @@ export default function HistoryPanel({ onClose }: { onClose: () => void }) {
 
   const onSearch = (e: FormEvent) => {
     e.preventDefault()
-    void load(query, severity)
+    void load(query, severity, review)
+  }
+
+  const afterReview = async (record: AnalysisRecord) => {
+    setSelected(record)
+    setVerdict(record.feedback?.verdict ?? null)
+    setNote(record.feedback?.note ?? '')
+    setStats(await fetchStats())
+    void load(query, severity, review)
+  }
+
+  const saveReview = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!selected || !verdict) return
+    setSaving(true)
+    setReviewMessage(null)
+    try {
+      const response = await fetch(
+        `/api/v1/rca/analyses/${encodeURIComponent(selected.id)}/feedback`,
+        {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ verdict, note: note.trim() || null })
+        }
+      )
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      await afterReview((await response.json()) as AnalysisRecord)
+      setReviewMessage('Review saved.')
+    } catch {
+      setReviewMessage('Could not save the review.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const removeReview = async () => {
+    if (!selected) return
+    setSaving(true)
+    setReviewMessage(null)
+    try {
+      const response = await fetch(
+        `/api/v1/rca/analyses/${encodeURIComponent(selected.id)}/feedback`,
+        { method: 'DELETE' }
+      )
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      await afterReview((await response.json()) as AnalysisRecord)
+      setReviewMessage('Review removed.')
+    } catch {
+      setReviewMessage('Could not remove the review.')
+    } finally {
+      setSaving(false)
+    }
   }
 
   return (
@@ -207,6 +346,97 @@ export default function HistoryPanel({ onClose }: { onClose: () => void }) {
               </ul>
             </div>
           )}
+
+          <form className="rca-section history-review" onSubmit={(e) => void saveReview(e)}>
+            <h4>Review</h4>
+            {selected.feedback && (
+              <p className="history-meta">
+                {verdictLabel(selected.feedback.verdict)} · reviewed{' '}
+                {formatDate(selected.feedback.reviewedAt)}
+              </p>
+            )}
+            <div className="history-verdicts" role="group" aria-label="Was this analysis right?">
+              {VERDICTS.map((v) => (
+                <button
+                  key={v.value}
+                  type="button"
+                  className={`chip-btn verdict-btn verdict-${v.value.toLowerCase()}`}
+                  aria-pressed={verdict === v.value}
+                  onClick={() => setVerdict(v.value)}
+                >
+                  {v.label}
+                </button>
+              ))}
+            </div>
+            <textarea
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              maxLength={NOTE_LIMIT}
+              rows={3}
+              placeholder="What was the real cause? (optional)"
+              aria-label="Review note"
+            />
+            <div className="history-actions">
+              <button type="submit" className="chip-btn" disabled={!verdict || saving}>
+                Save review
+              </button>
+              {selected.feedback && (
+                <button
+                  type="button"
+                  className="chip-btn"
+                  disabled={saving}
+                  onClick={() => void removeReview()}
+                >
+                  Remove review
+                </button>
+              )}
+            </div>
+            {reviewMessage && (
+              <p className="history-meta" role="status">
+                {reviewMessage}
+              </p>
+            )}
+          </form>
+
+          <div className="history-actions">
+            <a
+              className="chip-btn"
+              href={`/api/v1/rca/analyses/${encodeURIComponent(selected.id)}/postmortem?download=true`}
+              download
+            >
+              Download postmortem
+            </a>
+          </div>
+
+          {similar.length > 0 && (
+            <div className="rca-section">
+              <h4>Similar past incidents</h4>
+              <ul className="history-list">
+                {similar.map((s) => (
+                  <li key={s.id}>
+                    <button
+                      type="button"
+                      className="history-item"
+                      onClick={() => void open(s.id)}
+                    >
+                      <span className={`severity-badge ${severityClass(s.severity ?? '')}`}>
+                        {s.severity || 'UNKNOWN'}
+                      </span>
+                      <span className="history-item-text">
+                        <span className="history-item-title">
+                          {maskSecrets(s.issueDescription)}
+                        </span>
+                        <span className="history-meta">
+                          {formatDate(s.createdAt)} · {Math.round(s.score * 100)}% similar
+                          {s.feedback ? ` · ${verdictLabel(s.feedback)}` : ''}
+                        </span>
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </div>
       ) : (
         <>
@@ -229,10 +459,28 @@ export default function HistoryPanel({ onClose }: { onClose: () => void }) {
                 </option>
               ))}
             </select>
+            <select
+              value={review}
+              onChange={(e) => setReview(e.target.value)}
+              aria-label="Filter by review"
+            >
+              {REVIEW_FILTERS.map((r) => (
+                <option key={r.value} value={r.value}>
+                  {r.label}
+                </option>
+              ))}
+            </select>
             <button type="submit" className="chip-btn">
               Search
             </button>
           </form>
+
+          {stats && stats.reviewed > 0 && (
+            <p className="history-meta" data-testid="history-stats">
+              {stats.reviewed} of {stats.total} reviewed
+              {stats.accuracy !== null && ` · ${Math.round(stats.accuracy * 100)}% right`}
+            </p>
+          )}
 
           {loading ? (
             <p className="history-empty">Loading…</p>
@@ -257,6 +505,7 @@ export default function HistoryPanel({ onClose }: { onClose: () => void }) {
                       )}
                       <span className="history-meta">
                         {formatDate(item.createdAt)} · {item.source}
+                        {item.feedback ? ` · ${verdictLabel(item.feedback)}` : ''}
                       </span>
                     </span>
                   </button>

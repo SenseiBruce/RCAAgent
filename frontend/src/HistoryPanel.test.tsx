@@ -131,4 +131,134 @@ describe('HistoryPanel', () => {
     expect(detail).toHaveTextContent('Push fails with ghp_')
     expect(detail).not.toHaveTextContent(token)
   })
+
+  describe('reviews, similar incidents and postmortems', () => {
+    const REVIEWED = {
+      ...RECORD,
+      feedback: { verdict: 'WRONG', note: 'It was the cache', reviewedAt: '2026-12-13T12:00:00Z' }
+    }
+    const SIMILAR = [
+      {
+        id: 'old-1',
+        createdAt: '2026-11-02T09:00:00Z',
+        issueDescription: 'Login NPE after deploy',
+        severity: 'HIGH',
+        feedback: 'CORRECT',
+        score: 0.42
+      }
+    ]
+
+    function route(
+      overrides: Record<string, (init?: RequestInit) => Response> = {}
+    ): ReturnType<typeof vi.fn> {
+      const mock = vi.fn((url: string, init?: RequestInit) => {
+        const method = init?.method ?? 'GET'
+        const key = `${method} ${url}`
+        if (overrides[key]) return Promise.resolve(overrides[key](init))
+        if (url === '/api/v1/rca/analyses/stats') {
+          return Promise.resolve(
+            jsonResponse({ total: 8, reviewed: 4, correct: 2, partial: 1, wrong: 1, accuracy: 0.625 })
+          )
+        }
+        if (url.endsWith('/similar?limit=5')) return Promise.resolve(jsonResponse(SIMILAR))
+        if (url.startsWith('/api/v1/rca/analyses/')) return Promise.resolve(jsonResponse(RECORD))
+        return Promise.resolve(jsonResponse([{ ...SUMMARY, feedback: 'PARTIAL' }]))
+      })
+      vi.stubGlobal('fetch', mock)
+      return mock
+    }
+
+    it('shows review stats and each analysis review, and filters by review', async () => {
+      const user = userEvent.setup()
+      const mock = route()
+      render(<HistoryPanel onClose={() => {}} />)
+
+      expect(await screen.findByTestId('history-stats')).toHaveTextContent('4 of 8 reviewed · 63% right')
+      expect(screen.getByText(/· Partly correct/)).toBeInTheDocument()
+
+      await user.selectOptions(screen.getByLabelText('Filter by review'), 'none')
+      await user.click(screen.getByRole('button', { name: 'Search' }))
+      await waitFor(() => {
+        expect(mock).toHaveBeenCalledWith('/api/v1/rca/analyses?limit=50&feedback=none')
+      })
+    })
+
+    it('saves a review with a note', async () => {
+      const user = userEvent.setup()
+      const mock = route({ 'PUT /api/v1/rca/analyses/abc-123/feedback': () => jsonResponse(REVIEWED) })
+      render(<HistoryPanel onClose={() => {}} />)
+      await user.click(await screen.findByText('Login fails with NPE'))
+      await screen.findByTestId('history-detail')
+
+      const save = screen.getByRole('button', { name: 'Save review' })
+      expect(save).toBeDisabled()
+      await user.click(screen.getByRole('button', { name: 'Wrong' }))
+      await user.type(screen.getByLabelText('Review note'), '  It was the cache ')
+      await user.click(save)
+
+      expect(await screen.findByRole('status')).toHaveTextContent('Review saved.')
+      const put = mock.mock.calls.find(([, init]) => init?.method === 'PUT')
+      expect(put?.[0]).toBe('/api/v1/rca/analyses/abc-123/feedback')
+      expect(JSON.parse(String(put?.[1]?.body))).toEqual({ verdict: 'WRONG', note: 'It was the cache' })
+      expect(screen.getByRole('button', { name: 'Wrong' })).toHaveAttribute('aria-pressed', 'true')
+      expect(screen.getByTestId('history-detail')).toHaveTextContent('Wrong · reviewed')
+    })
+
+    it('removes an existing review', async () => {
+      const user = userEvent.setup()
+      const mock = route({
+        'GET /api/v1/rca/analyses/abc-123': () => jsonResponse(REVIEWED),
+        'DELETE /api/v1/rca/analyses/abc-123/feedback': () => jsonResponse(RECORD)
+      })
+      render(<HistoryPanel onClose={() => {}} />)
+      await user.click(await screen.findByText('Login fails with NPE'))
+
+      expect(await screen.findByLabelText('Review note')).toHaveValue('It was the cache')
+      await user.click(screen.getByRole('button', { name: 'Remove review' }))
+
+      expect(await screen.findByRole('status')).toHaveTextContent('Review removed.')
+      expect(mock).toHaveBeenCalledWith('/api/v1/rca/analyses/abc-123/feedback', {
+        method: 'DELETE'
+      })
+      expect(screen.queryByRole('button', { name: 'Remove review' })).not.toBeInTheDocument()
+    })
+
+    it('shows an error when the review cannot be saved', async () => {
+      const user = userEvent.setup()
+      route({
+        'PUT /api/v1/rca/analyses/abc-123/feedback': () => jsonResponse({}, false, 500)
+      })
+      render(<HistoryPanel onClose={() => {}} />)
+      await user.click(await screen.findByText('Login fails with NPE'))
+      await user.click(await screen.findByRole('button', { name: 'Correct' }))
+      await user.click(screen.getByRole('button', { name: 'Save review' }))
+
+      expect(await screen.findByRole('status')).toHaveTextContent('Could not save the review.')
+    })
+
+    it('lists similar past incidents and opens one', async () => {
+      const user = userEvent.setup()
+      const mock = route()
+      render(<HistoryPanel onClose={() => {}} />)
+      await user.click(await screen.findByText('Login fails with NPE'))
+
+      const similar = await screen.findByText('Login NPE after deploy')
+      expect(screen.getByText(/42% similar · Correct/)).toBeInTheDocument()
+      await user.click(similar)
+      await waitFor(() => {
+        expect(mock).toHaveBeenCalledWith('/api/v1/rca/analyses/old-1')
+      })
+    })
+
+    it('links to the postmortem download', async () => {
+      const user = userEvent.setup()
+      route()
+      render(<HistoryPanel onClose={() => {}} />)
+      await user.click(await screen.findByText('Login fails with NPE'))
+
+      const link = await screen.findByRole('link', { name: 'Download postmortem' })
+      expect(link).toHaveAttribute('href', '/api/v1/rca/analyses/abc-123/postmortem?download=true')
+      expect(link).toHaveAttribute('download')
+    })
+  })
 })
