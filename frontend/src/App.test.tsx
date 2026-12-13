@@ -192,4 +192,17 @@ describe('App chat UI', () => {
     expect(screen.getByLabelText('Copy RCA as Markdown')).toBeInTheDocument()
     expect(screen.getByLabelText('Copy RCA as JSON')).toBeInTheDocument()
   })
+
+  it('opens and closes the past analyses panel from the header', async () => {
+    const user = userEvent.setup()
+    vi.mocked(fetch).mockResolvedValue(jsonResponse([]))
+    render(<App />)
+
+    await user.click(screen.getByLabelText('Show past analyses'))
+    expect(await screen.findByRole('dialog', { name: 'Past analyses' })).toBeInTheDocument()
+    expect(fetch).toHaveBeenCalledWith('/api/v1/rca/analyses?limit=50')
+
+    await user.click(screen.getByLabelText('Close past analyses'))
+    expect(screen.queryByRole('dialog', { name: 'Past analyses' })).not.toBeInTheDocument()
+  })
 })

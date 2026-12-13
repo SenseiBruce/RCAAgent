@@ -1,6 +1,9 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import ReactMarkdown from 'react-markdown'
 import { formatTime } from './formatTime'
+import HistoryPanel from './HistoryPanel'
+import { maskSecrets } from './maskSecrets'
+import { severityClass } from './severity'
 import './App.css'
 
 interface RcaCardData {
@@ -37,23 +40,6 @@ const LOADING_STEPS = [
   'Scanning recent commits…',
   'Drafting root cause…'
 ]
-
-const GITHUB_TOKEN_RE = /\b(ghp_[A-Za-z0-9_]{8,}|github_pat_[A-Za-z0-9_]{8,})\b/g
-
-function maskSecrets(text: string): string {
-  return text.replace(GITHUB_TOKEN_RE, (match) => {
-    const prefix = match.startsWith('github_pat_') ? 'github_pat_' : 'ghp_'
-    return `${prefix}${'•'.repeat(12)}`
-  })
-}
-
-function severityClass(severity: string): string {
-  const s = (severity || '').toUpperCase()
-  if (s.includes('CRIT')) return 'sev-critical'
-  if (s.includes('HIGH')) return 'sev-high'
-  if (s.includes('LOW')) return 'sev-low'
-  return 'sev-medium'
-}
 
 function loadPersisted(): { messages: Message[]; sessionId: string | null } | null {
   try {
@@ -104,6 +90,7 @@ function App() {
     () => persisted?.messages ?? [{ ...INITIAL_MESSAGE, timestamp: new Date().toISOString() }]
   )
   const [input, setInput] = useState('')
+  const [showHistory, setShowHistory] = useState(false)
   const [loading, setLoading] = useState(false)
   const [loadingStep, setLoadingStep] = useState(0)
   const [sessionId, setSessionId] = useState<string | null>(() => persisted?.sessionId ?? null)
@@ -290,6 +277,18 @@ function App() {
           <h1>RCA Agent</h1>
           <span className="subtitle">Root Cause Analysis Assistant</span>
           <button
+            className="new-session-btn history-btn"
+            onClick={() => setShowHistory((v) => !v)}
+            aria-label="Show past analyses"
+            aria-expanded={showHistory}
+            title="Past analyses"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 7v5l3 2" />
+            </svg>
+          </button>
+          <button
             className="new-session-btn"
             onClick={newSession}
             aria-label="Start new conversation"
@@ -301,6 +300,8 @@ function App() {
           </button>
         </div>
       </header>
+
+      {showHistory && <HistoryPanel onClose={() => setShowHistory(false)} />}
 
       <main className="chat-container" ref={chatContainerRef} role="log" aria-live="polite">
         <div className="messages">
