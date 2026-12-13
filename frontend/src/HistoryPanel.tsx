@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
+import { maskSecrets } from './maskSecrets'
 import { severityClass } from './severity'
 
 export interface AnalysisSummary {
@@ -146,7 +147,7 @@ export default function HistoryPanel({ onClose }: { onClose: () => void }) {
               {formatDate(selected.createdAt)} · {selected.source}
             </span>
           </div>
-          <p className="history-issue">{selected.issueDescription}</p>
+          <p className="history-issue">{maskSecrets(selected.issueDescription)}</p>
           {(selected.repoPath || selected.branch) && (
             <p className="history-meta">
               {selected.repoPath}
@@ -155,14 +156,14 @@ export default function HistoryPanel({ onClose }: { onClose: () => void }) {
           )}
           <div className="rca-section">
             <h4>Root cause</h4>
-            <p className="rca-root-cause">{selected.result.rootCause}</p>
+            <p className="rca-root-cause">{maskSecrets(selected.result.rootCause ?? '')}</p>
           </div>
           {selected.result.evidenceFromLogs?.length > 0 && (
             <div className="rca-section">
               <h4>Evidence</h4>
               <ul>
                 {selected.result.evidenceFromLogs.map((item, idx) => (
-                  <li key={idx}>{item}</li>
+                  <li key={idx}>{maskSecrets(item)}</li>
                 ))}
               </ul>
             </div>
@@ -172,7 +173,7 @@ export default function HistoryPanel({ onClose }: { onClose: () => void }) {
               <h4>Recommendations</h4>
               <ul>
                 {selected.result.recommendations.map((item, idx) => (
-                  <li key={idx}>{item}</li>
+                  <li key={idx}>{maskSecrets(item)}</li>
                 ))}
               </ul>
             </div>
@@ -188,7 +189,7 @@ export default function HistoryPanel({ onClose }: { onClose: () => void }) {
                     </code>
                   </div>
                   <pre>
-                    <code>{s.snippet}</code>
+                    <code>{maskSecrets(s.snippet)}</code>
                   </pre>
                 </div>
               ))}
@@ -200,7 +201,7 @@ export default function HistoryPanel({ onClose }: { onClose: () => void }) {
               <ul>
                 {selected.result.relatedCommits.map((c, idx) => (
                   <li key={idx}>
-                    <code>{c.commitId}</code> {c.message} ({c.author})
+                    <code>{c.commitId}</code> {maskSecrets(c.message)} ({c.author})
                   </li>
                 ))}
               </ul>
@@ -250,9 +251,9 @@ export default function HistoryPanel({ onClose }: { onClose: () => void }) {
                       {item.severity || 'UNKNOWN'}
                     </span>
                     <span className="history-item-text">
-                      <span className="history-item-title">{item.issueDescription}</span>
+                      <span className="history-item-title">{maskSecrets(item.issueDescription)}</span>
                       {item.rootCause && (
-                        <span className="history-item-cause">{item.rootCause}</span>
+                        <span className="history-item-cause">{maskSecrets(item.rootCause)}</span>
                       )}
                       <span className="history-meta">
                         {formatDate(item.createdAt)} · {item.source}

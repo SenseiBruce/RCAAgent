@@ -2,6 +2,7 @@ import { useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import ReactMarkdown from 'react-markdown'
 import { formatTime } from './formatTime'
 import HistoryPanel from './HistoryPanel'
+import { maskSecrets } from './maskSecrets'
 import { severityClass } from './severity'
 import './App.css'
 
@@ -39,15 +40,6 @@ const LOADING_STEPS = [
   'Scanning recent commits…',
   'Drafting root cause…'
 ]
-
-const GITHUB_TOKEN_RE = /\b(ghp_[A-Za-z0-9_]{8,}|github_pat_[A-Za-z0-9_]{8,})\b/g
-
-function maskSecrets(text: string): string {
-  return text.replace(GITHUB_TOKEN_RE, (match) => {
-    const prefix = match.startsWith('github_pat_') ? 'github_pat_' : 'ghp_'
-    return `${prefix}${'•'.repeat(12)}`
-  })
-}
 
 function loadPersisted(): { messages: Message[]; sessionId: string | null } | null {
   try {

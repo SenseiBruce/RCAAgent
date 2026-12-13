@@ -113,4 +113,22 @@ describe('HistoryPanel', () => {
     await user.click(screen.getByLabelText('Close past analyses'))
     expect(onClose).toHaveBeenCalledTimes(2)
   })
+
+  it('masks GitHub tokens in saved text', async () => {
+    const user = userEvent.setup()
+    const token = 'ghp_abcdefghijklmnop1234'
+    vi.mocked(fetch).mockImplementation((url) =>
+      Promise.resolve(
+        String(url).startsWith('/api/v1/rca/analyses/')
+          ? jsonResponse({ ...RECORD, issueDescription: `Push fails with ${token}` })
+          : jsonResponse([{ ...SUMMARY, issueDescription: `Push fails with ${token}` }])
+      )
+    )
+    render(<HistoryPanel onClose={() => {}} />)
+
+    await user.click(await screen.findByText(/Push fails with ghp_•+/))
+    const detail = await screen.findByTestId('history-detail')
+    expect(detail).toHaveTextContent('Push fails with ghp_')
+    expect(detail).not.toHaveTextContent(token)
+  })
 })

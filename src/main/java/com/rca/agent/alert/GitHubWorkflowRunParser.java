@@ -63,11 +63,32 @@ public final class GitHubWorkflowRunParser {
             SOURCE,
             description.toString(),
             null,
-            cloneUrl,
+            codeUrl(run, fullName, cloneUrl),
             branch,
             timeWindow(run),
             blankToNull(run.path("html_url").asText(null)),
             new AlertEvent.WorkflowRun(fullName, runId)));
+  }
+
+  /**
+   * Where the run's branch lives. A pull request from a fork runs on a branch that exists only in
+   * the fork, so its code is read from the head repository; logs still come from the base.
+   */
+  private static String codeUrl(JsonNode run, String baseFullName, String baseCloneUrl) {
+    JsonNode head = run.path("head_repository");
+    String headFullName = head.path("full_name").asText("");
+    if (headFullName.isEmpty()
+        || headFullName.equalsIgnoreCase(baseFullName)
+        || !FULL_NAME.matcher(headFullName).matches()) {
+      return baseCloneUrl;
+    }
+    String headClone = head.path("clone_url").asText("");
+    if (headClone.startsWith("https://")) return headClone;
+    String headHtml = head.path("html_url").asText("");
+    if (headHtml.startsWith("https://") && headHtml.endsWith("/" + headFullName)) {
+      return headHtml + ".git";
+    }
+    return baseCloneUrl;
   }
 
   private static String timeWindow(JsonNode run) {

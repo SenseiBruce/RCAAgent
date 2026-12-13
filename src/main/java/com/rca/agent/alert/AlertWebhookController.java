@@ -1,9 +1,11 @@
 package com.rca.agent.alert;
 
+import jakarta.servlet.http.HttpServletRequest;
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.Map;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -35,7 +37,10 @@ public class AlertWebhookController {
   public ResponseEntity<Map<String, String>> github(
       @RequestHeader(value = "X-GitHub-Event", required = false) String event,
       @RequestHeader(value = "X-Hub-Signature-256", required = false) String signature,
-      @RequestBody(required = false) byte[] body) {
+      HttpServletRequest request)
+      throws IOException {
+    byte[] body = readBounded(request);
+    if (body == null) return toResponse(alertService.rejectOversizedGitHub());
     return toResponse(alertService.handleGitHub(event, signature, body));
   }
 
@@ -43,8 +48,26 @@ public class AlertWebhookController {
   public ResponseEntity<Map<String, String>> sentry(
       @RequestHeader(value = "Sentry-Hook-Resource", required = false) String resource,
       @RequestHeader(value = "Sentry-Hook-Signature", required = false) String signature,
-      @RequestBody(required = false) byte[] body) {
+      HttpServletRequest request)
+      throws IOException {
+    byte[] body = readBounded(request);
+    if (body == null) return toResponse(alertService.rejectOversizedSentry());
     return toResponse(alertService.handleSentry(resource, signature, body));
+  }
+
+  /**
+   * Reads the body, stopping as soon as it passes {@link AlertService#MAX_BODY_BYTES}, so an
+   * unsigned caller can't make the server buffer a huge request before the size check.
+   *
+   * @return the body, or {@code null} when it is too large
+   */
+  static byte[] readBounded(HttpServletRequest request) throws IOException {
+    long declared = request.getContentLengthLong();
+    if (declared > AlertService.MAX_BODY_BYTES) return null;
+    try (InputStream in = request.getInputStream()) {
+      byte[] body = in.readNBytes(AlertService.MAX_BODY_BYTES + 1);
+      return body.length > AlertService.MAX_BODY_BYTES ? null : body;
+    }
   }
 
   private static ResponseEntity<Map<String, String>> toResponse(WebhookResult result) {
