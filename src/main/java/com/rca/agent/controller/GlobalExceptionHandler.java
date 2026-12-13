@@ -1,6 +1,7 @@
 package com.rca.agent.controller;
 
 import com.rca.agent.eval.EvalDisabledException;
+import com.rca.agent.eval.EvalRunningException;
 import com.rca.agent.eval.UnknownEvalCaseException;
 import com.rca.agent.fix.AutoFixException;
 import com.rca.agent.history.AnalysisNotFoundException;
@@ -100,6 +101,12 @@ public class GlobalExceptionHandler {
   public ResponseEntity<Map<String, Object>> handleEvalDisabled(EvalDisabledException ex) {
     return ResponseEntity.status(HttpStatus.NOT_FOUND)
         .body(errorBody(ex.getMessage(), "EvalDisabled"));
+  }
+
+  @ExceptionHandler(EvalRunningException.class)
+  public ResponseEntity<Map<String, Object>> handleEvalRunning(EvalRunningException ex) {
+    return ResponseEntity.status(HttpStatus.CONFLICT)
+        .body(errorBody(ex.getMessage(), "EvalRunning"));
   }
 
   @ExceptionHandler(UnknownEvalCaseException.class)

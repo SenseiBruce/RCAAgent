@@ -120,4 +120,14 @@ class EvalControllerTest {
 
     mockMvc.perform(post("/api/v1/rca/eval/runs")).andExpect(status().isNotFound());
   }
+
+  @Test
+  void run_whileAnotherRunIsInProgress_returns409() throws Exception {
+    when(evalService.run(any())).thenThrow(new EvalRunningException());
+
+    mockMvc
+        .perform(post("/api/v1/rca/eval/runs"))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("EvalRunning"));
+  }
 }

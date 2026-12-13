@@ -193,6 +193,8 @@ paths:
           description: Unknown case id
         "404":
           description: Evaluation API is turned off
+        "409":
+          description: Another evaluation run is still in progress
   /api/v1/rca/chat:
     post:
       summary: Conversational RCA

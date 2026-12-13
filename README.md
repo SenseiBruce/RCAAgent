@@ -166,7 +166,7 @@ curl -s -X POST http://localhost:8080/api/v1/rca/eval/runs \
   -H 'Content-Type: application/json' -d '{"caseIds":["db-pool-exhausted"]}'    # some cases
 ```
 
-Each case scores 0 to 1: half for the share of expected keywords found in the root cause or evidence (an entry like `"pool|hikari"` matches either word), 0.3 for a matching severity, and 0.2 for giving at least `minRecommendations` recommendations. A case passes at `RCA_EVAL_PASS_THRESHOLD`. Runs are not saved to the analysis history. Add your own incidents as JSON files in `RCA_EVAL_DIR` with the same shape:
+Each case scores 0 to 1: half for the share of expected keywords found in the root cause or evidence (an entry like `"pool|hikari"` matches either word), 0.3 for a matching severity, and 0.2 for giving at least `minRecommendations` recommendations. A case passes at `RCA_EVAL_PASS_THRESHOLD`. Runs are not saved to the analysis history. Only one run happens at a time; a second request while one is running gets `409 EvalRunning`. The eval API has no authentication of its own, so turn it on only where untrusted clients can't reach it. Add your own incidents as JSON files in `RCA_EVAL_DIR` with the same shape:
 
 ```json
 {

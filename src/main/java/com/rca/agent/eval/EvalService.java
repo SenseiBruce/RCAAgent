@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -19,8 +20,8 @@ import org.springframework.stereotype.Service;
 /**
  * Runs the evaluation set of past incidents through the agent and scores each answer.
  *
- * <p>Off by default, because every case is a real LLM call. Runs are not saved to the analysis
- * history.
+ * <p>Off by default, because every case is a real LLM call. Only one run happens at a time, so
+ * repeated requests cannot multiply provider calls. Runs are not saved to the analysis history.
  */
 @Service
 public class EvalService {
@@ -32,6 +33,7 @@ public class EvalService {
   private final EvalProperties properties;
   private final List<EvalCase> cases;
   private final Clock clock;
+  private final AtomicBoolean running = new AtomicBoolean(false);
 
   @Autowired
   public EvalService(RcaService rcaService, LlmProvider llmProvider, RcaProperties properties) {
@@ -74,12 +76,24 @@ public class EvalService {
    * @return the scored report
    * @throws EvalDisabledException when evaluation runs are turned off
    * @throws UnknownEvalCaseException when an id is not in the set
+   * @throws EvalRunningException when another run has not finished yet
    */
   public EvalReport run(List<String> caseIds) {
     if (!properties.isEnabled()) {
       throw new EvalDisabledException();
     }
     List<EvalCase> selected = select(caseIds);
+    if (!running.compareAndSet(false, true)) {
+      throw new EvalRunningException();
+    }
+    try {
+      return runCases(selected);
+    } finally {
+      running.set(false);
+    }
+  }
+
+  private EvalReport runCases(List<EvalCase> selected) {
     Instant startedAt = clock.instant();
     List<EvalCaseResult> results = new ArrayList<>();
     for (EvalCase evalCase : selected) {

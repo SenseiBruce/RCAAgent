@@ -19,6 +19,11 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -119,6 +124,46 @@ class EvalServiceTest {
     assertThatThrownBy(() -> service(List.of(evalCase("a", "pool"))).run(null))
         .isInstanceOf(EvalDisabledException.class);
     verify(rcaService, never()).analyzeWithoutSaving(any());
+  }
+
+  @Test
+  void run_whileAnotherRunIsInProgress_isRejectedAndLaterRunsWork() throws Exception {
+    EvalService service = service(List.of(evalCase("a", "pool")));
+    CountDownLatch inFirstRun = new CountDownLatch(1);
+    CountDownLatch releaseFirstRun = new CountDownLatch(1);
+    when(rcaService.analyzeWithoutSaving(any()))
+        .thenAnswer(
+            invocation -> {
+              inFirstRun.countDown();
+              releaseFirstRun.await(5, TimeUnit.SECONDS);
+              return answer("the pool ran out");
+            })
+        .thenReturn(answer("the pool ran out"));
+
+    ExecutorService executor = Executors.newSingleThreadExecutor();
+    try {
+      Future<EvalReport> first = executor.submit(() -> service.run(null));
+      assertThat(inFirstRun.await(5, TimeUnit.SECONDS)).isTrue();
+
+      assertThatThrownBy(() -> service.run(null)).isInstanceOf(EvalRunningException.class);
+
+      releaseFirstRun.countDown();
+      assertThat(first.get(5, TimeUnit.SECONDS).passed()).isEqualTo(1);
+      assertThat(service.run(null).passed()).isEqualTo(1);
+    } finally {
+      executor.shutdownNow();
+    }
+  }
+
+  @Test
+  void run_afterAFailedRun_allowsTheNextOne() {
+    EvalService service = service(List.of(evalCase("a", "pool")));
+
+    assertThatThrownBy(() -> service.run(List.of("zzz")))
+        .isInstanceOf(UnknownEvalCaseException.class);
+    when(rcaService.analyzeWithoutSaving(any())).thenReturn(answer("the pool ran out"));
+
+    assertThat(service.run(null).passed()).isEqualTo(1);
   }
 
   @Test
