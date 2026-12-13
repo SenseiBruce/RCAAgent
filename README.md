@@ -133,7 +133,7 @@ curl -s http://localhost:8080/api/v1/rca/analyze \
 
 ### Analysis history
 
-Every analysis from `/analyze` and from chat is saved, and the response carries its `analysisId`. Raw log content is not stored. Set `RCA_HISTORY_DIR` to keep history across restarts.
+Every analysis from `/analyze` and from chat is saved, and the response carries its `analysisId`. Raw log content is not stored, and GitHub tokens and credentials in URLs are masked before saving. Set `RCA_HISTORY_DIR` to keep history across restarts.
 
 ```bash
 curl -s 'http://localhost:8080/api/v1/rca/analyses?q=login&severity=HIGH&limit=10'
