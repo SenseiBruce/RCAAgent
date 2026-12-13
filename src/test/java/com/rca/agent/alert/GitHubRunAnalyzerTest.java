@@ -186,6 +186,20 @@ class GitHubRunAnalyzerTest {
   }
 
   @Test
+  void findRunLink_picksTheFirstRunOnTheConfiguredGitHub() {
+    String run = "https://" + host + "/acme/shop/actions/runs/77";
+    assertThat(analyzer.findRunLink("see " + run + ".")).contains(run);
+    assertThat(analyzer.findRunLink("(" + run + "/job/5)")).contains(run + "/job/5");
+    assertThat(
+            analyzer.findRunLink(
+                "first https://elsewhere.example.com/a/b/actions/runs/1 then **" + run + "**"))
+        .contains(run);
+    assertThat(analyzer.findRunLink("no link here")).isEmpty();
+    assertThat(analyzer.findRunLink("https://" + host + "/acme/shop/pull/3")).isEmpty();
+    assertThat(analyzer.findRunLink(null)).isEmpty();
+  }
+
+  @Test
   void webHost_mapsApiAddressToWebHost() {
     assertThat(GitHubRunAnalyzer.webHost("https://api.github.com")).isEqualTo("github.com");
     assertThat(GitHubRunAnalyzer.webHost("https://GHE.example.com/api/v3"))

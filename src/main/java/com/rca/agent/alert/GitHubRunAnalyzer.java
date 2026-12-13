@@ -24,6 +24,8 @@ import org.springframework.stereotype.Service;
 public class GitHubRunAnalyzer {
 
   private static final Logger log = LoggerFactory.getLogger(GitHubRunAnalyzer.class);
+  private static final Pattern RUN_LINK =
+      Pattern.compile("https://[^\\s<>()\\[\\]\"'`]+/actions/runs/\\d+[^\\s<>()\\[\\]\"'`]*");
   private static final Pattern RUN_PATH =
       Pattern.compile(
           "^/([\\w.-]+)/([\\w.-]+)/actions/runs/(\\d{1,19})(?:/attempts/\\d+|/job/\\d+)?/?$");
@@ -55,6 +57,18 @@ public class GitHubRunAnalyzer {
    * @throws GitHubRunException when the run can't be read or didn't fail
    */
   public RcaResponse analyze(String runUrl) {
+    return analyzeRun(runUrl).response();
+  }
+
+  /**
+   * Like {@link #analyze(String)}, and also returns what was read from the run.
+   *
+   * @param runUrl the run's link
+   * @return the run's details and the analysis
+   * @throws IllegalArgumentException when the link isn't a run on the configured GitHub
+   * @throws GitHubRunException when the run can't be read or didn't fail
+   */
+  public RunAnalysis analyzeRun(String runUrl) {
     String webHost = webHost(properties.getAlerts().getGithub().getApiUrl());
     RunRef ref =
         parseRunUrl(runUrl, webHost)
@@ -89,7 +103,25 @@ public class GitHubRunAnalyzer {
 
     String logs = fetcher.fetchFailedJobLogs(event.workflowRun());
     log.info("Analyzing GitHub Actions run {} of {}", ref.runId(), ref.repoFullName());
-    return rcaService.analyze(event.toRequest(logs), event.source());
+    return new RunAnalysis(event, rcaService.analyze(event.toRequest(logs), event.source()));
+  }
+
+  /**
+   * Finds the first link to a GitHub Actions run on the configured GitHub in some text, such as a
+   * chat message.
+   *
+   * @param text the text to search
+   * @return the link, or empty when there is none
+   */
+  public Optional<String> findRunLink(String text) {
+    if (text == null || text.isBlank()) return Optional.empty();
+    String webHost = webHost(properties.getAlerts().getGithub().getApiUrl());
+    Matcher m = RUN_LINK.matcher(text);
+    while (m.find()) {
+      String link = m.group().replaceAll("[.,;:!?*_]+$", "");
+      if (parseRunUrl(link, webHost).isPresent()) return Optional.of(link);
+    }
+    return Optional.empty();
   }
 
   private JsonNode fetch(RunRef ref) {
@@ -192,6 +224,14 @@ public class GitHubRunAnalyzer {
     String lower = authority.toLowerCase(Locale.ROOT);
     return "api.github.com".equals(lower) ? "github.com" : lower;
   }
+
+  /**
+   * A run's details and its analysis.
+   *
+   * @param event what was read from the run: repository, branch, link and description
+   * @param response the analysis, saved to history
+   */
+  public record RunAnalysis(AlertEvent event, RcaResponse response) {}
 
   /**
    * A run named by a link.

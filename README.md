@@ -154,6 +154,8 @@ curl -s -X POST http://localhost:8080/api/v1/rca/analyze/github-run \
 
 A run that is still going or that didn't fail answers `409`, and one GitHub doesn't show answers `404`.
 
+In the web app's chat, paste the run's link into a message and it is analyzed straight away, with the usual result card. You can then ask for a fix pull request as for any other analysis.
+
 ### Analysis history
 
 Every analysis from `/analyze` and from chat is saved, and the response carries its `analysisId`. Raw log content is not stored, and GitHub tokens and credentials in URLs are masked before saving. Set `RCA_HISTORY_DIR` to keep history across restarts.
