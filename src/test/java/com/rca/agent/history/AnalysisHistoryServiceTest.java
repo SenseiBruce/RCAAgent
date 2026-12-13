@@ -253,4 +253,19 @@ class AnalysisHistoryServiceTest {
     assertThat(history.find("nope")).isEmpty();
     assertThat(history.find(null)).isEmpty();
   }
+
+  @Test
+  void trends_coverSavedAnalyses() {
+    Clock clock = Clock.fixed(Instant.parse("2026-12-13T08:00:00Z"), ZoneOffset.UTC);
+    AnalysisHistoryService history = new AnalysisHistoryService(props(null, 10), clock);
+    history.save(request("Pool exhausted"), response("Hikari pool exhausted", "HIGH"), "api");
+    history.save(request("Pool exhausted again"), response("Hikari pool exhausted", "HIGH"), "api");
+
+    IncidentTrends trends = history.trends(7, ZoneOffset.UTC);
+
+    assertThat(trends.total()).isEqualTo(2);
+    assertThat(trends.bySeverity()).containsEntry("HIGH", 2);
+    assertThat(trends.perDay().get(6).total()).isEqualTo(2);
+    assertThat(trends.recurring()).hasSize(1);
+  }
 }

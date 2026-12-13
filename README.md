@@ -119,6 +119,7 @@ Machine-readable schema: [docs/openapi.yaml](docs/openapi.yaml). Request bodies 
 | `POST` | `/api/v1/rca/analyze` | Root cause analysis (`issueDescription` required) |
 | `GET` | `/api/v1/rca/analyses` | Saved analyses, newest first (`q`, `severity`, `feedback`, `limit`) |
 | `GET` | `/api/v1/rca/analyses/stats` | How many analyses were reviewed and how many were right |
+| `GET` | `/api/v1/rca/analyses/trends` | Incidents per day, severity and source, files that keep coming up, and incidents that keep coming back (`days`, default 14; `tz`, default UTC) |
 | `GET` | `/api/v1/rca/analyses/{id}` | One saved analysis in full |
 | `GET` | `/api/v1/rca/analyses/{id}/similar` | Saved analyses that read like this one (`limit`, default 5) |
 | `GET` | `/api/v1/rca/analyses/{id}/postmortem` | A Markdown postmortem draft (`download=true` to save it as a file) |
@@ -185,6 +186,17 @@ New analyses learn from reviewed ones. When an analysis from `/analyze`, chat or
 
 ```bash
 curl -s -OJ 'http://localhost:8080/api/v1/rca/analyses/<analysisId>/postmortem?download=true'
+```
+
+`GET /api/v1/rca/analyses/trends` adds up the last `days` days (1 to 90, default 14, today included), counted in the time zone `tz` (default UTC):
+
+- `total`, `bySeverity` (most severe first) and `bySource` (`api`, `chat`, a webhook name)
+- `perDay`: one entry per day, oldest first, with zeros for quiet days, ready to chart
+- `hotFiles`: files that two or more analyses pointed at, in a code snippet or a related commit, with how many and which; up to 10
+- `recurring`: groups of two or more analyses that read alike (the same TF-IDF comparison as similar incidents, at a similarity of 0.35 or more), so you can see a problem coming back; up to 5
+
+```bash
+curl -s 'http://localhost:8080/api/v1/rca/analyses/trends?days=30&tz=Asia/Kolkata'
 ```
 
 ### Alert webhooks
