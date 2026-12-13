@@ -50,6 +50,7 @@ rca:
       branch: ${SENTRY_REPO_BRANCH:}
     slack:
       webhook-url: ${SLACK_WEBHOOK_URL:}
+      public-url: ${RCA_PUBLIC_URL:}
 
 logging:
   level:
