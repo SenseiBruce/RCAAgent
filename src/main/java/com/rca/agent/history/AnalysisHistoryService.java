@@ -22,6 +22,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -41,6 +42,9 @@ public class AnalysisHistoryService {
   /** Largest page a search returns. */
   public static final int MAX_LIMIT = 100;
 
+  private static final Pattern GITHUB_TOKEN =
+      Pattern.compile("\\b(ghp_|gho_|ghs_|ghu_|github_pat_)[A-Za-z0-9_]{8,}\\b");
+  private static final Pattern URL_CREDENTIALS = Pattern.compile("(?i)\\b(https?://)[^\\s/@]+@");
   private static final Logger log = LoggerFactory.getLogger(AnalysisHistoryService.class);
   private static final String SUFFIX = ".json";
 
@@ -102,8 +106,8 @@ public class AnalysisHistoryService {
             id,
             source == null || source.isBlank() ? "api" : source,
             clock.instant(),
-            request == null ? null : request.issueDescription(),
-            request == null ? null : request.repoPath(),
+            request == null ? null : redact(request.issueDescription()),
+            request == null ? null : redact(request.repoPath()),
             request == null ? null : request.branch(),
             saved);
     synchronized (records) {
@@ -113,6 +117,16 @@ public class AnalysisHistoryService {
     }
     log.info("Saved analysis {} from {}", id, record.source());
     return saved;
+  }
+
+  /**
+   * Masks GitHub tokens and URL credentials so they never reach the history store, which may be
+   * written to disk and is readable through the history API.
+   */
+  static String redact(String text) {
+    if (text == null) return null;
+    String masked = GITHUB_TOKEN.matcher(text).replaceAll(m -> m.group(1) + "*".repeat(8));
+    return URL_CREDENTIALS.matcher(masked).replaceAll("$1***@");
   }
 
   /**

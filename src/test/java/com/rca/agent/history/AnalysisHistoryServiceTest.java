@@ -224,6 +224,29 @@ class AnalysisHistoryServiceTest {
   }
 
   @Test
+  void save_masksTokensAndUrlCredentials() {
+    AnalysisHistoryService history = new AnalysisHistoryService(props(null, 10), Clock.systemUTC());
+    RcaRequest withSecrets =
+        new RcaRequest(
+            "Push fails with ghp_abcdefghijklmnop1234 and github_pat_11ABCDEFG0123456789_xyz",
+            null,
+            null,
+            "https://x-access-token:ghs_secretsecret@github.com/acme/shop.git",
+            "main",
+            null);
+
+    RcaResponse saved = history.save(withSecrets, response("y", "LOW"), "api");
+    AnalysisRecord record = history.find(saved.analysisId()).orElseThrow();
+
+    assertThat(record.issueDescription())
+        .isEqualTo("Push fails with ghp_******** and github_pat_********")
+        .doesNotContain("abcdefgh");
+    assertThat(record.repoPath()).isEqualTo("https://***@github.com/acme/shop.git");
+    assertThat(AnalysisHistoryService.redact(null)).isNull();
+    assertThat(AnalysisHistoryService.redact("/local/repo")).isEqualTo("/local/repo");
+  }
+
+  @Test
   void find_unknownOrNullId_isEmpty() {
     AnalysisHistoryService history = new AnalysisHistoryService(props(null, 10), Clock.systemUTC());
 
