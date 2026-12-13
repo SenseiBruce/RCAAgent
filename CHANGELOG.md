@@ -2,10 +2,6 @@
 
 ## Unreleased
 
-### Added
-
-- Web app "Past analyses" panel: search saved analyses by text and severity and open any one in full
-
 ### Fixed
 
 - Chat no longer stores GitHub PATs in history or sends them to the LLM
@@ -16,6 +12,7 @@
 
 ### Added
 
+- Web app "Past analyses" panel: search saved analyses by text and severity and open any one in full
 - Alert webhooks: `POST /api/v1/rca/webhooks/github` (failed GitHub Actions runs, with failed job logs when `GITHUB_TOKEN` allows) and `POST /api/v1/rca/webhooks/sentry` (alert rules and new issues, stack trace as log input) start an analysis in the background after an HMAC-SHA256 signature check; results are saved to history and posted to Slack when `SLACK_WEBHOOK_URL` is set
 - Analysis history: every analysis from the API and chat is saved (in memory, or as JSON files under `RCA_HISTORY_DIR`), with `GET /api/v1/rca/analyses` (search by text and severity) and `GET /api/v1/rca/analyses/{id}`; analyze responses now carry `analysisId`
 - Non-numeric query parameters now return 400 `InvalidParameter` instead of 500
