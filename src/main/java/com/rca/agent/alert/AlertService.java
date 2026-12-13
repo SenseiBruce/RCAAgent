@@ -1,0 +1,265 @@
+package com.rca.agent.alert;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.rca.agent.config.RcaProperties;
+import com.rca.agent.model.RcaResponse;
+import com.rca.agent.service.RcaService;
+import io.micrometer.core.instrument.MeterRegistry;
+import jakarta.annotation.PreDestroy;
+import java.io.IOException;
+import java.util.Optional;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+
+/**
+ * Checks and parses alert webhooks, then runs each analysis in the background: fetch extra logs
+ * when possible, analyze (which saves to history), and post the result to Slack.
+ *
+ * <p>A webhook stays off until its secret is set. Work is queued on a small bounded pool; when the
+ * queue is full the webhook answers 503 so the sender retries later.
+ */
+@Service
+public class AlertService {
+
+  /** Largest webhook body accepted, in bytes. */
+  public static final int MAX_BODY_BYTES = 5 * 1024 * 1024;
+
+  /** Stands in for a body that was too large to read; compared by identity. */
+  private static final byte[] OVERSIZED = new byte[1];
+
+  private static final Logger log = LoggerFactory.getLogger(AlertService.class);
+
+  private final RcaProperties properties;
+  private final RcaService rcaService;
+  private final GitHubActionsLogFetcher logFetcher;
+  private final SlackNotifier slack;
+  private final ExecutorService executor;
+  private final MeterRegistry meterRegistry;
+  private final ObjectMapper mapper = new ObjectMapper();
+
+  @Autowired
+  public AlertService(
+      RcaProperties properties,
+      RcaService rcaService,
+      GitHubActionsLogFetcher logFetcher,
+      SlackNotifier slack,
+      MeterRegistry meterRegistry) {
+    this(properties, rcaService, logFetcher, slack, meterRegistry, newPool(properties));
+  }
+
+  AlertService(
+      RcaProperties properties,
+      RcaService rcaService,
+      GitHubActionsLogFetcher logFetcher,
+      SlackNotifier slack,
+      MeterRegistry meterRegistry,
+      ExecutorService executor) {
+    this.properties = properties;
+    this.rcaService = rcaService;
+    this.logFetcher = logFetcher;
+    this.slack = slack;
+    this.meterRegistry = meterRegistry;
+    this.executor = executor;
+  }
+
+  /**
+   * Handles a GitHub webhook delivery.
+   *
+   * @param eventType the {@code X-GitHub-Event} header
+   * @param signature the {@code X-Hub-Signature-256} header
+   * @param body the raw body
+   * @return the answer for GitHub
+   */
+  public WebhookResult handleGitHub(String eventType, String signature, byte[] body) {
+    String secret = properties.getAlerts().getGithub().getSecret();
+    Optional<WebhookResult> rejected = checkDelivery(GitHubWorkflowRunParser.SOURCE, secret, body);
+    if (rejected.isPresent()) return rejected.get();
+    if (!WebhookSignatures.verifyGitHub(secret, body, signature)) {
+      return count(GitHubWorkflowRunParser.SOURCE, "bad_signature", badSignature());
+    }
+    if ("ping".equals(eventType)) {
+      return count(
+          GitHubWorkflowRunParser.SOURCE,
+          "ping",
+          new WebhookResult(200, java.util.Map.of("status", "pong")));
+    }
+    if (!"workflow_run".equals(eventType)) {
+      return count(
+          GitHubWorkflowRunParser.SOURCE,
+          "ignored",
+          WebhookResult.ignored("Only workflow_run events start an analysis"));
+    }
+    Optional<JsonNode> payload = readJson(body);
+    if (payload.isEmpty()) return count(GitHubWorkflowRunParser.SOURCE, "bad_json", badJson());
+    return GitHubWorkflowRunParser.parse(payload.get())
+        .map(this::submit)
+        .orElseGet(
+            () ->
+                count(
+                    GitHubWorkflowRunParser.SOURCE,
+                    "ignored",
+                    WebhookResult.ignored("Not a failed, completed workflow run")));
+  }
+
+  /**
+   * Handles a Sentry integration webhook delivery.
+   *
+   * @param resource the {@code Sentry-Hook-Resource} header
+   * @param signature the {@code Sentry-Hook-Signature} header
+   * @param body the raw body
+   * @return the answer for Sentry
+   */
+  public WebhookResult handleSentry(String resource, String signature, byte[] body) {
+    var sentry = properties.getAlerts().getSentry();
+    Optional<WebhookResult> rejected =
+        checkDelivery(SentryAlertParser.SOURCE, sentry.getSecret(), body);
+    if (rejected.isPresent()) return rejected.get();
+    if (!WebhookSignatures.verifySentry(sentry.getSecret(), body, signature)) {
+      return count(SentryAlertParser.SOURCE, "bad_signature", badSignature());
+    }
+    Optional<JsonNode> payload = readJson(body);
+    if (payload.isEmpty()) return count(SentryAlertParser.SOURCE, "bad_json", badJson());
+    String repo = blankToNull(sentry.getRepoUrl());
+    if (repo == null) repo = blankToNull(properties.getGit().getRepoUrl());
+    String branch = blankToNull(sentry.getBranch());
+    return SentryAlertParser.parse(resource, payload.get(), repo, branch)
+        .map(this::submit)
+        .orElseGet(
+            () ->
+                count(
+                    SentryAlertParser.SOURCE,
+                    "ignored",
+                    WebhookResult.ignored("Only alert rules and new issues start an analysis")));
+  }
+
+  /** Answers a GitHub delivery whose body was over {@link #MAX_BODY_BYTES} and not read. */
+  public WebhookResult rejectOversizedGitHub() {
+    return rejectOversized(
+        GitHubWorkflowRunParser.SOURCE, properties.getAlerts().getGithub().getSecret());
+  }
+
+  /** Answers a Sentry delivery whose body was over {@link #MAX_BODY_BYTES} and not read. */
+  public WebhookResult rejectOversizedSentry() {
+    return rejectOversized(
+        SentryAlertParser.SOURCE, properties.getAlerts().getSentry().getSecret());
+  }
+
+  private WebhookResult rejectOversized(String source, String secret) {
+    return checkDelivery(source, secret, OVERSIZED).orElseThrow();
+  }
+
+  private Optional<WebhookResult> checkDelivery(String source, String secret, byte[] body) {
+    if (secret == null || secret.isBlank()) {
+      return Optional.of(
+          count(
+              source,
+              "disabled",
+              WebhookResult.error(404, "WebhookDisabled", "This webhook is not enabled")));
+    }
+    if (body == null || body.length == 0) {
+      return Optional.of(
+          count(source, "empty", WebhookResult.error(400, "EmptyBody", "Request body is empty")));
+    }
+    if (body == OVERSIZED || body.length > MAX_BODY_BYTES) {
+      return Optional.of(
+          count(
+              source,
+              "too_large",
+              WebhookResult.error(413, "PayloadTooLarge", "Request body is too large")));
+    }
+    return Optional.empty();
+  }
+
+  private WebhookResult submit(AlertEvent event) {
+    try {
+      executor.execute(() -> process(event));
+    } catch (RejectedExecutionException e) {
+      log.warn("Alert queue is full; rejecting {} alert", event.source());
+      return count(
+          event.source(),
+          "queue_full",
+          WebhookResult.error(503, "Busy", "Too many alerts in progress; retry later"));
+    }
+    log.info("Queued {} alert: {}", event.source(), event.issueDescription());
+    return count(event.source(), "accepted", WebhookResult.accepted(event.source()));
+  }
+
+  void process(AlertEvent event) {
+    try {
+      String extraLogs =
+          event.workflowRun() == null ? null : logFetcher.fetchFailedJobLogs(event.workflowRun());
+      RcaResponse result = rcaService.analyze(event.toRequest(extraLogs), event.source());
+      log.info("Alert analysis {} finished for {}", result.analysisId(), event.source());
+      slack.notifyResult(event, result);
+    } catch (RuntimeException e) {
+      log.error("Alert analysis failed for {}", event.source(), e);
+      slack.notifyFailure(
+          event, e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
+    }
+  }
+
+  private Optional<JsonNode> readJson(byte[] body) {
+    try {
+      JsonNode node = mapper.readTree(body);
+      return node != null && node.isObject() ? Optional.of(node) : Optional.empty();
+    } catch (IOException e) {
+      return Optional.empty();
+    }
+  }
+
+  private WebhookResult count(String source, String outcome, WebhookResult result) {
+    meterRegistry.counter("rca.alerts.received", "source", source, "outcome", outcome).increment();
+    return result;
+  }
+
+  private static WebhookResult badSignature() {
+    return WebhookResult.error(401, "BadSignature", "Signature does not match");
+  }
+
+  private static WebhookResult badJson() {
+    return WebhookResult.error(400, "MalformedJson", "Malformed JSON request body");
+  }
+
+  private static String blankToNull(String s) {
+    return s == null || s.isBlank() ? null : s;
+  }
+
+  private static ExecutorService newPool(RcaProperties properties) {
+    int workers = Math.max(1, properties.getAlerts().getWorkers());
+    int capacity = Math.max(1, properties.getAlerts().getQueueCapacity());
+    AtomicInteger n = new AtomicInteger();
+    return new ThreadPoolExecutor(
+        workers,
+        workers,
+        0L,
+        TimeUnit.MILLISECONDS,
+        new ArrayBlockingQueue<>(capacity),
+        r -> {
+          Thread t = new Thread(r, "rca-alert-" + n.incrementAndGet());
+          t.setDaemon(true);
+          return t;
+        },
+        new ThreadPoolExecutor.AbortPolicy());
+  }
+
+  /** Stops taking new alerts and gives running analyses a short time to finish. */
+  @PreDestroy
+  public void shutdown() {
+    executor.shutdown();
+    try {
+      if (!executor.awaitTermination(10, TimeUnit.SECONDS)) executor.shutdownNow();
+    } catch (InterruptedException e) {
+      executor.shutdownNow();
+      Thread.currentThread().interrupt();
+    }
+  }
+}

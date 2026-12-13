@@ -80,6 +80,74 @@ paths:
                 $ref: "#/components/schemas/AnalysisRecord"
         "404":
           description: Unknown id
+  /api/v1/rca/webhooks/github:
+    post:
+      summary: GitHub workflow_run webhook
+      description: Failed or timed-out runs start an analysis in the background. Off until GITHUB_WEBHOOK_SECRET is set.
+      parameters:
+        - in: header
+          name: X-GitHub-Event
+          schema:
+            type: string
+        - in: header
+          name: X-Hub-Signature-256
+          description: sha256=<hex HMAC-SHA256 of the body>
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "202":
+          description: Analysis queued
+        "200":
+          description: Ping answered or event ignored
+        "400":
+          description: Empty or malformed body
+        "401":
+          description: Signature does not match
+        "404":
+          description: Webhook not enabled
+        "413":
+          description: Body too large
+        "503":
+          description: Too many alerts queued; retry later
+  /api/v1/rca/webhooks/sentry:
+    post:
+      summary: Sentry integration webhook
+      description: event_alert and issue.created start an analysis in the background. Off until SENTRY_WEBHOOK_SECRET is set.
+      parameters:
+        - in: header
+          name: Sentry-Hook-Resource
+          schema:
+            type: string
+        - in: header
+          name: Sentry-Hook-Signature
+          description: hex HMAC-SHA256 of the body with the client secret
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "202":
+          description: Analysis queued
+        "200":
+          description: Resource ignored
+        "400":
+          description: Empty or malformed body
+        "401":
+          description: Signature does not match
+        "404":
+          description: Webhook not enabled
+        "413":
+          description: Body too large
+        "503":
+          description: Too many alerts queued; retry later
   /api/v1/rca/chat:
     post:
       summary: Conversational RCA

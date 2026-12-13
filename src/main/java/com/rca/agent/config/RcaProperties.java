@@ -28,6 +28,7 @@ public class RcaProperties {
   private GitProperties git = new GitProperties();
   private LogProperties log = new LogProperties();
   private HistoryProperties history = new HistoryProperties();
+  private AlertProperties alerts = new AlertProperties();
 
   public LlmProperties getLlm() {
     return llm;
@@ -59,6 +60,14 @@ public class RcaProperties {
 
   public void setHistory(HistoryProperties history) {
     this.history = history;
+  }
+
+  public AlertProperties getAlerts() {
+    return alerts;
+  }
+
+  public void setAlerts(AlertProperties alerts) {
+    this.alerts = alerts;
   }
 
   public static class LlmProperties {
@@ -270,6 +279,140 @@ public class RcaProperties {
 
     public void setMaxEntries(int maxEntries) {
       this.maxEntries = maxEntries;
+    }
+  }
+
+  /** Settings for alert webhooks and Slack posts ({@code rca.alerts.*}). */
+  public static class AlertProperties {
+    private int workers = 2;
+    private int queueCapacity = 20;
+    private GitHubAlertProperties github = new GitHubAlertProperties();
+    private SentryAlertProperties sentry = new SentryAlertProperties();
+    private SlackProperties slack = new SlackProperties();
+
+    public int getWorkers() {
+      return workers;
+    }
+
+    public void setWorkers(int workers) {
+      this.workers = workers;
+    }
+
+    public int getQueueCapacity() {
+      return queueCapacity;
+    }
+
+    public void setQueueCapacity(int queueCapacity) {
+      this.queueCapacity = queueCapacity;
+    }
+
+    public GitHubAlertProperties getGithub() {
+      return github;
+    }
+
+    public void setGithub(GitHubAlertProperties github) {
+      this.github = github;
+    }
+
+    public SentryAlertProperties getSentry() {
+      return sentry;
+    }
+
+    public void setSentry(SentryAlertProperties sentry) {
+      this.sentry = sentry;
+    }
+
+    public SlackProperties getSlack() {
+      return slack;
+    }
+
+    public void setSlack(SlackProperties slack) {
+      this.slack = slack;
+    }
+  }
+
+  /** GitHub Actions webhook settings. The webhook is off while {@code secret} is blank. */
+  public static class GitHubAlertProperties {
+    private String secret;
+    private String apiUrl = "https://api.github.com";
+    private boolean fetchLogs = true;
+    private int maxLogLines = 300;
+
+    public String getSecret() {
+      return secret;
+    }
+
+    public void setSecret(String secret) {
+      this.secret = secret;
+    }
+
+    public String getApiUrl() {
+      return apiUrl;
+    }
+
+    public void setApiUrl(String apiUrl) {
+      this.apiUrl = apiUrl;
+    }
+
+    public boolean isFetchLogs() {
+      return fetchLogs;
+    }
+
+    public void setFetchLogs(boolean fetchLogs) {
+      this.fetchLogs = fetchLogs;
+    }
+
+    public int getMaxLogLines() {
+      return maxLogLines;
+    }
+
+    public void setMaxLogLines(int maxLogLines) {
+      this.maxLogLines = maxLogLines;
+    }
+  }
+
+  /** Sentry webhook settings. The webhook is off while {@code secret} is blank. */
+  public static class SentryAlertProperties {
+    private String secret;
+    private String repoUrl;
+    private String branch;
+
+    public String getSecret() {
+      return secret;
+    }
+
+    public void setSecret(String secret) {
+      this.secret = secret;
+    }
+
+    /** Repository to analyze for Sentry alerts; falls back to {@code rca.git.repo-url}. */
+    public String getRepoUrl() {
+      return repoUrl;
+    }
+
+    public void setRepoUrl(String repoUrl) {
+      this.repoUrl = repoUrl;
+    }
+
+    public String getBranch() {
+      return branch;
+    }
+
+    public void setBranch(String branch) {
+      this.branch = branch;
+    }
+  }
+
+  /** Slack incoming webhook. Nothing is posted while {@code webhookUrl} is blank. */
+  public static class SlackProperties {
+    private String webhookUrl;
+
+    public String getWebhookUrl() {
+      return webhookUrl;
+    }
+
+    public void setWebhookUrl(String webhookUrl) {
+      this.webhookUrl = webhookUrl;
     }
   }
 }

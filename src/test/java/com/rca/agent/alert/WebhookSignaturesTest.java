@@ -1,0 +1,45 @@
+package com.rca.agent.alert;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.nio.charset.StandardCharsets;
+import org.junit.jupiter.api.Test;
+
+class WebhookSignaturesTest {
+
+  private static final byte[] BODY = "Hello, World!".getBytes(StandardCharsets.UTF_8);
+
+  @Test
+  void hmacHex_matchesGitHubDocumentedExample() {
+    // Example from GitHub's "Validating webhook deliveries" docs.
+    assertThat(WebhookSignatures.hmacHex("It's a Secret to Everybody", BODY))
+        .isEqualTo("757107ea0eb2509fc211221cce984b8a37570b6d7586c22c46f4379c8b043e17");
+  }
+
+  @Test
+  void verifyGitHub_acceptsCorrectSignature() {
+    String header = "sha256=" + WebhookSignatures.hmacHex("s3cret", BODY);
+    assertThat(WebhookSignatures.verifyGitHub("s3cret", BODY, header)).isTrue();
+  }
+
+  @Test
+  void verifyGitHub_rejectsWrongMissingOrMalformed() {
+    String good = WebhookSignatures.hmacHex("s3cret", BODY);
+    assertThat(WebhookSignatures.verifyGitHub("other", BODY, "sha256=" + good)).isFalse();
+    assertThat(WebhookSignatures.verifyGitHub("s3cret", BODY, good)).isFalse();
+    assertThat(WebhookSignatures.verifyGitHub("s3cret", BODY, null)).isFalse();
+    assertThat(WebhookSignatures.verifyGitHub("s3cret", "changed".getBytes(), "sha256=" + good))
+        .isFalse();
+    assertThat(WebhookSignatures.verifyGitHub("", BODY, "sha256=" + good)).isFalse();
+  }
+
+  @Test
+  void verifySentry_acceptsBareHexInAnyCase() {
+    String hex = WebhookSignatures.hmacHex("client-secret", BODY);
+    assertThat(WebhookSignatures.verifySentry("client-secret", BODY, hex)).isTrue();
+    assertThat(WebhookSignatures.verifySentry("client-secret", BODY, hex.toUpperCase())).isTrue();
+    assertThat(WebhookSignatures.verifySentry("client-secret", BODY, "abc")).isFalse();
+    assertThat(WebhookSignatures.verifySentry(null, BODY, hex)).isFalse();
+    assertThat(WebhookSignatures.verifySentry("client-secret", null, hex)).isFalse();
+  }
+}
