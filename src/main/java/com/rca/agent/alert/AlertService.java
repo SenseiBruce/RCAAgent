@@ -33,6 +33,9 @@ public class AlertService {
   /** Largest webhook body accepted, in bytes. */
   public static final int MAX_BODY_BYTES = 5 * 1024 * 1024;
 
+  /** Stands in for a body that was too large to read; compared by identity. */
+  private static final byte[] OVERSIZED = new byte[1];
+
   private static final Logger log = LoggerFactory.getLogger(AlertService.class);
 
   private final RcaProperties properties;
@@ -138,6 +141,22 @@ public class AlertService {
                     WebhookResult.ignored("Only alert rules and new issues start an analysis")));
   }
 
+  /** Answers a GitHub delivery whose body was over {@link #MAX_BODY_BYTES} and not read. */
+  public WebhookResult rejectOversizedGitHub() {
+    return rejectOversized(
+        GitHubWorkflowRunParser.SOURCE, properties.getAlerts().getGithub().getSecret());
+  }
+
+  /** Answers a Sentry delivery whose body was over {@link #MAX_BODY_BYTES} and not read. */
+  public WebhookResult rejectOversizedSentry() {
+    return rejectOversized(
+        SentryAlertParser.SOURCE, properties.getAlerts().getSentry().getSecret());
+  }
+
+  private WebhookResult rejectOversized(String source, String secret) {
+    return checkDelivery(source, secret, OVERSIZED).orElseThrow();
+  }
+
   private Optional<WebhookResult> checkDelivery(String source, String secret, byte[] body) {
     if (secret == null || secret.isBlank()) {
       return Optional.of(
@@ -150,7 +169,7 @@ public class AlertService {
       return Optional.of(
           count(source, "empty", WebhookResult.error(400, "EmptyBody", "Request body is empty")));
     }
-    if (body.length > MAX_BODY_BYTES) {
+    if (body == OVERSIZED || body.length > MAX_BODY_BYTES) {
       return Optional.of(
           count(
               source,

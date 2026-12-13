@@ -258,4 +258,16 @@ class AlertServiceTest {
     real.shutdown();
     verify(rcaService, org.mockito.Mockito.timeout(5000)).analyze(any(), eq("github-actions"));
   }
+
+  @Test
+  void oversized_isRejectedAndCountedOrReportedAsDisabled() {
+    assertThat(service.rejectOversizedGitHub().status()).isEqualTo(413);
+    assertThat(service.rejectOversizedSentry().status()).isEqualTo(413);
+    assertThat(count("github-actions", "too_large")).isEqualTo(1);
+    assertThat(count("sentry", "too_large")).isEqualTo(1);
+
+    properties.getAlerts().getGithub().setSecret("");
+    assertThat(service.rejectOversizedGitHub().status()).isEqualTo(404);
+    verify(rcaService, never()).analyze(any(), anyString());
+  }
 }

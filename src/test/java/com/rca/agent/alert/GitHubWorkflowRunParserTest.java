@@ -102,4 +102,46 @@ class GitHubWorkflowRunParserTest {
     assertThat(event.link()).isNull();
     assertThat(event.timeWindow()).isNull();
   }
+
+  @Test
+  void forkPullRequest_readsCodeFromHeadRepository() throws Exception {
+    String fork =
+        payload("completed", "failure")
+            .replace(
+                "\"updated_at\": \"2026-12-13T10:00:00Z\"",
+                "\"updated_at\": \"2026-12-13T10:00:00Z\","
+                    + " \"head_repository\": {\"full_name\": \"dev/shop\","
+                    + " \"html_url\": \"https://github.com/dev/shop\"}");
+
+    AlertEvent event = GitHubWorkflowRunParser.parse(json(fork)).orElseThrow();
+
+    assertThat(event.repo()).isEqualTo("https://github.com/dev/shop.git");
+    assertThat(event.branch()).isEqualTo("feature/login");
+    assertThat(event.workflowRun()).isEqualTo(new AlertEvent.WorkflowRun("acme/shop", 123456789L));
+  }
+
+  @Test
+  void headRepository_cloneUrlWinsAndSameRepoOrUnsafeFallsBackToBase() throws Exception {
+    String withClone =
+        payload("completed", "failure")
+            .replace(
+                "\"updated_at\": \"2026-12-13T10:00:00Z\"",
+                "\"updated_at\": \"2026-12-13T10:00:00Z\","
+                    + " \"head_repository\": {\"full_name\": \"dev/shop\","
+                    + " \"clone_url\": \"https://github.com/dev/shop-clone.git\"}");
+    assertThat(GitHubWorkflowRunParser.parse(json(withClone)).orElseThrow().repo())
+        .isEqualTo("https://github.com/dev/shop-clone.git");
+
+    String same = withClone.replace("\"full_name\": \"dev/shop\"", "\"full_name\": \"ACME/shop\"");
+    assertThat(GitHubWorkflowRunParser.parse(json(same)).orElseThrow().repo())
+        .isEqualTo("https://github.com/acme/shop.git");
+
+    String unsafe =
+        withClone.replace(
+            "\"clone_url\": \"https://github.com/dev/shop-clone.git\"",
+            "\"clone_url\": \"git@github.com:dev/shop.git\","
+                + " \"html_url\": \"https://evil.example/other\"");
+    assertThat(GitHubWorkflowRunParser.parse(json(unsafe)).orElseThrow().repo())
+        .isEqualTo("https://github.com/acme/shop.git");
+  }
 }
