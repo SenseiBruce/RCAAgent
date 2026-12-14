@@ -42,4 +42,17 @@ class WebhookSignaturesTest {
     assertThat(WebhookSignatures.verifySentry(null, BODY, hex)).isFalse();
     assertThat(WebhookSignatures.verifySentry("client-secret", null, hex)).isFalse();
   }
+
+  @Test
+  void verifyBearer_matchesSchemeInAnyCaseAndExactToken() {
+    assertThat(WebhookSignatures.verifyBearer("tok", "Bearer tok")).isTrue();
+    assertThat(WebhookSignatures.verifyBearer("tok", "  bearer   tok ")).isTrue();
+    assertThat(WebhookSignatures.verifyBearer("tok", "Bearer tok2")).isFalse();
+    assertThat(WebhookSignatures.verifyBearer("tok", "Basic tok")).isFalse();
+    assertThat(WebhookSignatures.verifyBearer("tok", "tok")).isFalse();
+    assertThat(WebhookSignatures.verifyBearer("tok", "Bear")).isFalse();
+    assertThat(WebhookSignatures.verifyBearer("tok", null)).isFalse();
+    assertThat(WebhookSignatures.verifyBearer("", "Bearer ")).isFalse();
+    assertThat(WebhookSignatures.verifyBearer(null, "Bearer x")).isFalse();
+  }
 }

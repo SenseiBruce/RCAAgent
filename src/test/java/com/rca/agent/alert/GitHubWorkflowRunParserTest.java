@@ -56,6 +56,7 @@ class GitHubWorkflowRunParserTest {
     assertThat(event.link()).isEqualTo("https://github.com/acme/shop/actions/runs/123456789");
     assertThat(event.workflowRun()).isEqualTo(new AlertEvent.WorkflowRun("acme/shop", 123456789L));
     assertThat(event.logContent()).isNull();
+    assertThat(event.fingerprint()).isEqualTo("github-actions|acme/shop|CI|0123456789abcdef0123");
 
     var range = TimeWindowParser.parse(event.timeWindow());
     assertThat(range.start()).isEqualTo(Instant.parse("2026-12-12T09:50:00Z"));
@@ -101,6 +102,7 @@ class GitHubWorkflowRunParserTest {
     assertThat(event.branch()).isNull();
     assertThat(event.link()).isNull();
     assertThat(event.timeWindow()).isNull();
+    assertThat(event.fingerprint()).isEqualTo("github-actions|a/b|workflow|run:7");
   }
 
   @Test

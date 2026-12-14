@@ -66,6 +66,22 @@ class AlertWebhookControllerTest {
   }
 
   @Test
+  void alertmanager_passesAuthorizationAndBody() throws Exception {
+    when(alertService.handleAlertmanager(
+            eq("Bearer t"), argThat(b -> "{\"status\":\"firing\"}".equals(new String(b, UTF_8)))))
+        .thenReturn(new WebhookResult(202, Map.of("status", "accepted", "source", "alertmanager")));
+
+    mockMvc
+        .perform(
+            post("/api/v1/rca/webhooks/alertmanager")
+                .header("Authorization", "Bearer t")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"status\":\"firing\"}"))
+        .andExpect(status().isAccepted())
+        .andExpect(jsonPath("$.source").value("alertmanager"));
+  }
+
+  @Test
   void missingHeadersAndBody_stillReachService() throws Exception {
     when(alertService.handleGitHub(isNull(), isNull(), argThat(b -> b != null && b.length == 0)))
         .thenReturn(new WebhookResult(404, Map.of("code", "WebhookDisabled", "error", "off")));
