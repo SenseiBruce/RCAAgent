@@ -88,6 +88,43 @@ class ChatServiceRunLinkTest {
   }
 
   @Test
+  void fixAfterRunLink_targetsTheRunsRepositoryAndBranch() throws Exception {
+    AutoFixService autoFix = mock(AutoFixService.class);
+    RcaProperties props = new RcaProperties();
+    props.getGit().setGithubToken("ghp_server");
+    props.getGit().setRepoUrl("https://github.com/acme/other.git");
+    props.getGit().setDefaultBranch("main");
+    chat = new ChatService(llm, mock(RcaService.class), autoFix, props, analyzer);
+    RcaResponse rca =
+        new RcaResponse("cause", "HIGH", List.of(), List.of(), List.of(), List.of(), Instant.now());
+    AlertEvent event =
+        new AlertEvent(
+            "github-actions",
+            "GitHub Actions workflow 'CI' failure in acme/shop on branch release",
+            null,
+            "https://github.com/acme/shop.git",
+            "release",
+            null,
+            LINK,
+            new AlertEvent.WorkflowRun("acme/shop", 77));
+    when(analyzer.analyzeRun(LINK)).thenReturn(new GitHubRunAnalyzer.RunAnalysis(event, rca));
+    chat.chat(new ChatRequest(MESSAGE, "s1"));
+
+    when(llm.analyze(anyString()))
+        .thenReturn(
+            "{\"action\":\"fix\",\"params\":{\"rootCause\":\"cause\",\"issueDescription\":\"CI\"}}");
+    when(autoFix.fix(org.mockito.ArgumentMatchers.any(), anyString()))
+        .thenReturn(mock(com.rca.agent.fix.FixResponse.class));
+    chat.chat(new ChatRequest("✅ Yes, create a fix PR", "s1"));
+
+    org.mockito.ArgumentCaptor<com.rca.agent.fix.FixRequest> request =
+        org.mockito.ArgumentCaptor.forClass(com.rca.agent.fix.FixRequest.class);
+    verify(autoFix).fix(request.capture(), org.mockito.ArgumentMatchers.eq("ghp_server"));
+    assertThat(request.getValue().repoUrl()).isEqualTo("https://github.com/acme/shop.git");
+    assertThat(request.getValue().branch()).isEqualTo("release");
+  }
+
+  @Test
   void runThatCannotBeAnalyzed_explainsWhy() {
     when(analyzer.analyzeRun(LINK))
         .thenThrow(

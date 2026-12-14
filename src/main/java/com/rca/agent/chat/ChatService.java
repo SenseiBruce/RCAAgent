@@ -43,6 +43,8 @@ public class ChatService {
   private final ConcurrentHashMap<String, String> sessionTokens = new ConcurrentHashMap<>();
   private final ConcurrentHashMap<String, JsonNode> pendingFixes = new ConcurrentHashMap<>();
   private final ConcurrentHashMap<String, RcaResponse> lastRcaBySession = new ConcurrentHashMap<>();
+  // Repository and branch of the run a pasted link named, so a fix goes there.
+  private final ConcurrentHashMap<String, RunTarget> runTargetBySession = new ConcurrentHashMap<>();
 
   public ChatService(
       LlmProvider llmProvider,
@@ -83,6 +85,7 @@ public class ChatService {
     sessionTokens.remove(sessionId);
     pendingFixes.remove(sessionId);
     lastRcaBySession.remove(sessionId);
+    runTargetBySession.remove(sessionId);
   }
 
   public ChatResponse chat(ChatRequest request) {
@@ -188,6 +191,7 @@ public class ChatService {
       RcaResponse rca = result.response();
       AlertEvent event = result.event();
       lastRcaBySession.put(sessionId, rca);
+      runTargetBySession.put(sessionId, new RunTarget(event.repo(), event.branch()));
       String intro = "I read that run from GitHub: " + event.issueDescription() + ".";
       message = intro + "\n\n" + formatRcaResult(rca);
       StringBuilder remembered =
@@ -271,6 +275,7 @@ public class ChatService {
           try {
             RcaResponse rcaResponse = rcaService.analyze(rcaRequest, "chat");
             lastRcaBySession.put(sessionId, rcaResponse);
+            runTargetBySession.remove(sessionId);
             resultMessage = formatRcaResult(rcaResponse);
             rcaCard = ChatResponse.RcaCard.from(rcaResponse);
           } catch (Exception e) {
@@ -341,11 +346,18 @@ public class ChatService {
   }
 
   private FixRequest buildFixRequest(JsonNode params, String sessionId) {
+    RunTarget runTarget = runTargetBySession.get(sessionId);
     String repoUrl = params.path("repoUrl").asText("");
+    if (repoUrl.isBlank() && runTarget != null && notBlank(runTarget.repoUrl())) {
+      repoUrl = runTarget.repoUrl();
+    }
     if (repoUrl.isBlank() && properties.getGit().getRepoUrl() != null) {
       repoUrl = properties.getGit().getRepoUrl();
     }
     String fixBranch = params.path("branch").asText("");
+    if (fixBranch.isBlank() && runTarget != null && notBlank(runTarget.branch())) {
+      fixBranch = runTarget.branch();
+    }
     if (fixBranch.isBlank()) {
       fixBranch = properties.getGit().getDefaultBranch();
     }
@@ -374,6 +386,13 @@ public class ChatService {
     return new FixRequest(
         repoUrl, fixBranch, rootCause, recommendations, snippets, issueDescription);
   }
+
+  private static boolean notBlank(String value) {
+    return value != null && !value.isBlank();
+  }
+
+  /** Where the run named by a pasted link lives. */
+  private record RunTarget(String repoUrl, String branch) {}
 
   private String buildSystemPrompt() {
     return """
