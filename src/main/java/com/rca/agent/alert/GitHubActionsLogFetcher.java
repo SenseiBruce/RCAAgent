@@ -58,6 +58,18 @@ public class GitHubActionsLogFetcher {
    * @return log text with {@code ##[error]} lines marked as ERROR, or {@code null}
    */
   public String fetchFailedJobLogs(AlertEvent.WorkflowRun run) {
+    return fetchFailedJobLogs(run, 0);
+  }
+
+  /**
+   * Returns the tail of each failed job's log in one attempt of the run, or {@code null} when logs
+   * can't be fetched.
+   *
+   * @param run the workflow run
+   * @param attempt the attempt to read, or 0 for the latest
+   * @return log text with {@code ##[error]} lines marked as ERROR, or {@code null}
+   */
+  public String fetchFailedJobLogs(AlertEvent.WorkflowRun run, int attempt) {
     var github = properties.getAlerts().getGithub();
     String token = properties.getGit().getGithubToken();
     if (run == null || !github.isFetchLogs() || token == null || token.isBlank()) return null;
@@ -71,7 +83,9 @@ public class GitHubActionsLogFetcher {
                       + run.repoFullName()
                       + "/actions/runs/"
                       + run.runId()
-                      + "/jobs?filter=latest&per_page=100",
+                      + (attempt > 0
+                          ? "/attempts/" + attempt + "/jobs?per_page=100"
+                          : "/jobs?filter=latest&per_page=100"),
                   token));
       List<String> sections = new ArrayList<>();
       for (JsonNode job : jobs.path("jobs")) {
@@ -115,11 +129,26 @@ public class GitHubActionsLogFetcher {
    */
   public JsonNode fetchRun(String repoFullName, long runId)
       throws IOException, InterruptedException {
+    return fetchRun(repoFullName, runId, 0);
+  }
+
+  /**
+   * Reads one attempt of a workflow run from the GitHub API.
+   *
+   * @param repoFullName {@code owner/name}
+   * @param runId the run id
+   * @param attempt the attempt to read, or 0 for the latest
+   * @return the run as GitHub returns it for that attempt
+   * @throws GitHubApiException when GitHub answers with an error status
+   * @throws IOException when GitHub can't be reached
+   * @throws InterruptedException when the thread is interrupted while waiting
+   */
+  public JsonNode fetchRun(String repoFullName, long runId, int attempt)
+      throws IOException, InterruptedException {
     String base = stripSlash(properties.getAlerts().getGithub().getApiUrl());
-    return mapper.readTree(
-        get(
-            base + "/repos/" + repoFullName + "/actions/runs/" + runId,
-            properties.getGit().getGithubToken()));
+    String path = "/repos/" + repoFullName + "/actions/runs/" + runId;
+    if (attempt > 0) path += "/attempts/" + attempt;
+    return mapper.readTree(get(base + path, properties.getGit().getGithubToken()));
   }
 
   private String get(String url, String token) throws IOException, InterruptedException {
@@ -133,19 +162,47 @@ public class GitHubActionsLogFetcher {
     HttpResponse<String> response =
         http.send(builder.build(), HttpResponse.BodyHandlers.ofString());
     if (response.statusCode() / 100 != 2) {
-      throw new GitHubApiException(response.statusCode());
+      throw new GitHubApiException(response.statusCode(), isRateLimited(response));
     }
     return response.body();
+  }
+
+  /**
+   * Whether GitHub refused a call because of a rate limit: 429, or 403 with no requests left or a
+   * {@code retry-after} header, as GitHub documents for primary and secondary limits.
+   */
+  static boolean isRateLimited(HttpResponse<?> response) {
+    int status = response.statusCode();
+    if (status == 429) return true;
+    if (status != 403) return false;
+    var headers = response.headers();
+    return headers.firstValue("retry-after").isPresent()
+        || headers.firstValue("x-ratelimit-remaining").map("0"::equals).orElse(false);
   }
 
   /** GitHub answered a call with an error status. */
   public static final class GitHubApiException extends IOException {
 
     private final int status;
+    private final boolean rateLimited;
 
     GitHubApiException(int status) {
-      super("GitHub API returned " + status);
+      this(status, false);
+    }
+
+    GitHubApiException(int status, boolean rateLimited) {
+      super("GitHub API returned " + status + (rateLimited ? " (rate limited)" : ""));
       this.status = status;
+      this.rateLimited = rateLimited;
+    }
+
+    /**
+     * Returns whether GitHub refused the call because of a rate limit.
+     *
+     * @return {@code true} for a rate limit
+     */
+    public boolean rateLimited() {
+      return rateLimited;
     }
 
     /**

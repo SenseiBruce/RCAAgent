@@ -26,7 +26,7 @@ public class GitHubRunAnalyzer {
   private static final Logger log = LoggerFactory.getLogger(GitHubRunAnalyzer.class);
   private static final Pattern RUN_PATH =
       Pattern.compile(
-          "^/([\\w.-]+)/([\\w.-]+)/actions/runs/(\\d{1,19})(?:/attempts/\\d+|/job/\\d+)?/?$");
+          "^/([\\w.-]+)/([\\w.-]+)/actions/runs/(\\d{1,19})(?:/attempts/(\\d{1,9})|/job/\\d+)?/?$");
 
   private final RcaProperties properties;
   private final GitHubActionsLogFetcher fetcher;
@@ -87,15 +87,25 @@ public class GitHubRunAnalyzer {
                             + run.path("conclusion").asText("no result")
                             + "', so there is no failure to analyze."));
 
-    String logs = fetcher.fetchFailedJobLogs(event.workflowRun());
-    log.info("Analyzing GitHub Actions run {} of {}", ref.runId(), ref.repoFullName());
+    String logs = fetcher.fetchFailedJobLogs(event.workflowRun(), ref.attempt());
+    log.info(
+        "Analyzing GitHub Actions run {} (attempt {}) of {}",
+        ref.runId(),
+        ref.attempt() == 0 ? "latest" : ref.attempt(),
+        ref.repoFullName());
     return rcaService.analyze(event.toRequest(logs), event.source());
   }
 
   private JsonNode fetch(RunRef ref) {
     try {
-      return fetcher.fetchRun(ref.repoFullName(), ref.runId());
+      return fetcher.fetchRun(ref.repoFullName(), ref.runId(), ref.attempt());
     } catch (GitHubActionsLogFetcher.GitHubApiException e) {
+      if (e.rateLimited()) {
+        throw new GitHubRunException(
+            GitHubRunException.Reason.GITHUB_ERROR,
+            "GitHub is limiting requests from this service right now. Try again in a few"
+                + " minutes, or set GITHUB_TOKEN for a higher limit.");
+      }
       if (e.status() == 404 || e.status() == 401 || e.status() == 403) {
         throw new GitHubRunException(
             GitHubRunException.Reason.NOT_FOUND,
@@ -171,7 +181,9 @@ public class GitHubRunAnalyzer {
       return Optional.empty();
     }
     if (runId <= 0) return Optional.empty();
-    return Optional.of(new RunRef(m.group(1) + "/" + m.group(2), runId));
+    int attempt = m.group(4) == null ? 0 : Integer.parseInt(m.group(4));
+    if (m.group(4) != null && attempt <= 0) return Optional.empty();
+    return Optional.of(new RunRef(m.group(1) + "/" + m.group(2), runId, attempt));
   }
 
   private static boolean isDotSegment(String segment) {
@@ -198,6 +210,12 @@ public class GitHubRunAnalyzer {
    *
    * @param repoFullName {@code owner/name}
    * @param runId the run id
+   * @param attempt the attempt the link names, or 0 for the latest
    */
-  record RunRef(String repoFullName, long runId) {}
+  record RunRef(String repoFullName, long runId, int attempt) {
+
+    RunRef(String repoFullName, long runId) {
+      this(repoFullName, runId, 0);
+    }
+  }
 }
