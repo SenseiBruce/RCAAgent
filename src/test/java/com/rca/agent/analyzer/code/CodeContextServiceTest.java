@@ -202,5 +202,19 @@ class CodeContextServiceTest {
     assertThat(service.resolveRepoPath(tempDir.toString(), "Missing.java")).isNull();
     assertThat(service.resolveRepoPath(tempDir.resolve("nope").toString(), "UserService.java"))
         .isNull();
+    assertThat(service.resolveRepoPath(tempDir.toString(), "../outside/UserService.java")).isNull();
+  }
+
+  @Test
+  void resolveRepoPath_refusesABareNameThatMatchesSeveralFiles() throws Exception {
+    for (String dir : List.of("src/main/java/com/acme/a", "src/main/java/com/acme/b")) {
+      Path file = tempDir.resolve(dir + "/Config.java");
+      java.nio.file.Files.createDirectories(file.getParent());
+      java.nio.file.Files.writeString(file, "class Config {}\n");
+    }
+
+    assertThat(service.resolveRepoPath(tempDir.toString(), "Config.java")).isNull();
+    assertThat(service.resolveRepoPath(tempDir.toString(), "src/main/java/com/acme/b/Config.java"))
+        .isEqualTo("src/main/java/com/acme/b/Config.java");
   }
 }

@@ -155,7 +155,7 @@ public class RcaService {
 
       // Step 4: Git analysis (recent commits + blame) with time-window correlation
       TimeRange timeWindow = resolveTimeWindow(request.timeWindow(), logEntries);
-      List<BlamedFile> blamed = blameErrorLocations(repoPath, fileRefs);
+      List<BlamedFile> blamed = blameErrorLocations(repoPath, request.branch(), fileRefs);
       String gitSummary = analyzeGit(repoPath, request.branch(), blamed, timeWindow);
       List<GitChange> recentCommits = getCommits(repoPath, request.branch(), timeWindow);
       List<SuspectCommit> suspects =
@@ -270,7 +270,8 @@ public class RcaService {
    * Blames the first error locations. A file named only by its name, as in a Java stack trace, is
    * looked up in the repository first, since blame needs its path.
    */
-  private List<BlamedFile> blameErrorLocations(String repoPath, List<FileReference> refs) {
+  private List<BlamedFile> blameErrorLocations(
+      String repoPath, String branch, List<FileReference> refs) {
     if (repoPath == null || refs.isEmpty()) return List.of();
     List<BlamedFile> out = new java.util.ArrayList<>();
     for (FileReference ref : refs.stream().limit(MAX_BLAMED_FILES).toList()) {
@@ -278,7 +279,7 @@ public class RcaService {
       String path = resolved != null ? resolved : ref.filePath();
       String blame = null;
       try {
-        String text = gitAnalyzer.blameFile(repoPath, path);
+        String text = gitAnalyzer.blameFile(repoPath, path, branch);
         if (text != null && !text.startsWith("File not found")) blame = text;
       } catch (Exception e) {
         log.debug("Blame failed for {}: {}", path, e.getMessage());

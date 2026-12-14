@@ -205,7 +205,7 @@ class RcaServiceTest {
         .thenReturn(List.of(new FileReference("UserService.java", 42)));
     when(codeContext.resolveRepoPath("/repo", "UserService.java")).thenReturn(path);
     when(codeContext.summarizeForLlm(any())).thenReturn("CODE");
-    when(gitAnalyzer.blameFile("/repo", path))
+    when(gitAnalyzer.blameFile("/repo", path, "main"))
         .thenReturn("bbbb2222 (bo) L41: a\nbbbb2222 (bo) L42: b\n");
     when(gitAnalyzer.getRecentCommits(eq("/repo"), eq("main"), any())).thenReturn(commits);
     when(gitAnalyzer.summarizeForLlm(commits)).thenReturn("GIT SUMMARY");

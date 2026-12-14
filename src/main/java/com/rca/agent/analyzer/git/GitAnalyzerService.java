@@ -100,8 +100,32 @@ public class GitAnalyzerService {
    * @throws Exception if the repository cannot be opened
    */
   public String blameFile(String repoPath, String filePath) throws Exception {
+    return blameAt(repoPath, filePath, null);
+  }
+
+  /**
+   * Returns blame for a file as it stands on a branch, so it matches the commits read from that
+   * branch.
+   *
+   * @param repoPath absolute path to the local git repository
+   * @param filePath relative path to the file within the repository
+   * @param branch branch to blame at, or {@code null} for the default branch, as for {@link
+   *     #getRecentCommits(String, String, TimeRange)}
+   * @return formatted blame output with commit hash, author, line number, and content
+   * @throws Exception if the repository cannot be opened
+   */
+  public String blameFile(String repoPath, String filePath, String branch) throws Exception {
+    return blameAt(
+        repoPath, filePath, branch != null ? branch : properties.getGit().getDefaultBranch());
+  }
+
+  private String blameAt(String repoPath, String filePath, String branch) throws Exception {
     try (Git git = Git.open(new File(repoPath))) {
       BlameCommand blameCommand = git.blame().setFilePath(filePath);
+      if (branch != null && !branch.isBlank()) {
+        var start = git.getRepository().resolve(branch);
+        if (start != null) blameCommand.setStartCommit(start);
+      }
       BlameResult result = blameCommand.call();
       if (result == null) return "File not found in repository: " + filePath;
 

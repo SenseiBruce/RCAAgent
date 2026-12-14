@@ -138,11 +138,32 @@ public class CodeContextService {
   public String resolveRepoPath(String repoPath, String fileName) {
     try {
       Path root = Path.of(repoPath);
-      Path found = findFile(root, fileName);
+      Path found = findUniqueFile(root, fileName);
       return found == null ? null : root.relativize(found).toString().replace('\\', '/');
     } catch (IOException | RuntimeException e) {
       log.debug("Could not look up {}: {}", fileName, e.getMessage());
       return null;
+    }
+  }
+
+  /**
+   * Finds the file a path or bare file name names. A bare name that matches files in more than one
+   * folder names none of them, since picking one could point at an unrelated class.
+   */
+  private Path findUniqueFile(Path repoRoot, String fileName) throws IOException {
+    Path exact = repoRoot.resolve(fileName).normalize();
+    if (fileName.contains("/") && exact.startsWith(repoRoot) && Files.isRegularFile(exact)) {
+      return exact;
+    }
+    try (Stream<Path> stream = Files.walk(repoRoot)) {
+      List<Path> matches =
+          stream
+              .filter(Files::isRegularFile)
+              .filter(p -> !p.toString().contains(".git"))
+              .filter(p -> p.getFileName().toString().equals(fileName))
+              .limit(2)
+              .toList();
+      return matches.size() == 1 ? matches.get(0) : null;
     }
   }
 
