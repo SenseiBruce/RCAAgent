@@ -142,6 +142,10 @@ curl -s http://localhost:8080/api/v1/rca/analyze \
   -d '{"issueDescription":"NullPointerException on login","logContent":"ERROR NPE at UserService.java:42"}'
 ```
 
+### Suspect commits
+
+When an analysis has a repository and its logs point at files and lines (a stack trace, `file:line`), the response's `suspectCommits` lists up to 3 commits from the time window that most likely caused it: first those that last changed the lines around an error line (from `git blame`, 3 lines either side), then those that changed a file the errors point at. Each comes with its reasons, such as `last changed the lines around UserService.java:42`. They are also given to the model as suspects to check against the evidence, shown as the likely culprit in the chat, and listed in the postmortem draft. A file named only by its name, as in a Java stack trace, is looked up in the repository first, so blame works for it too.
+
 ### Analysis history
 
 Every analysis from `/analyze` and from chat is saved, and the response carries its `analysisId`. Raw log content is not stored, and GitHub tokens and credentials in URLs are masked before saving. Set `RCA_HISTORY_DIR` to keep history across restarts.
@@ -181,7 +185,7 @@ New analyses learn from reviewed ones. When an analysis from `/analyze`, chat or
 
 ### Postmortem drafts
 
-`GET /api/v1/rca/analyses/{id}/postmortem` turns a saved analysis into a Markdown postmortem you can paste into a doc, wiki or ticket: a summary table (severity, time, source, repository, review), what happened, the root cause, the log evidence, related commits, the code at the error locations, the recommendations as an action-item checklist, the review note and up to 3 similar past incidents. Issue text, root causes, recommendations and notes are escaped, so Markdown inside them shows as plain text and can't add headings, links or action items of its own. Add `download=true` to get it as `rca-<id>.md`. It is a draft: read it before you share it.
+`GET /api/v1/rca/analyses/{id}/postmortem` turns a saved analysis into a Markdown postmortem you can paste into a doc, wiki or ticket: a summary table (severity, time, source, repository, review), what happened, the root cause, the log evidence, suspect and related commits, the code at the error locations, the recommendations as an action-item checklist, the review note and up to 3 similar past incidents. Issue text, root causes, recommendations and notes are escaped, so Markdown inside them shows as plain text and can't add headings, links or action items of its own. Add `download=true` to get it as `rca-<id>.md`. It is a draft: read it before you share it.
 
 ```bash
 curl -s -OJ 'http://localhost:8080/api/v1/rca/analyses/<analysisId>/postmortem?download=true'

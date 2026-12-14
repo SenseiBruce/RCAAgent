@@ -390,6 +390,21 @@ components:
         analysisId:
           type: string
           nullable: true
+        suspectCommits:
+          type: array
+          description: >-
+            Commits from the time window that last changed the error lines or changed the files the
+            errors point at, most likely first (at most 3)
+          items:
+            type: object
+            properties:
+              commitId: { type: string }
+              author: { type: string }
+              message: { type: string }
+              timestamp: { type: string, format: date-time }
+              reasons:
+                type: array
+                items: { type: string }
     AnalysisSummary:
       type: object
       properties:

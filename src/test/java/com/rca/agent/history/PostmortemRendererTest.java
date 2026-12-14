@@ -83,6 +83,34 @@ class PostmortemRendererTest {
   }
 
   @Test
+  void render_listsSuspectChangesBeforeRelatedOnes() {
+    RcaResponse result =
+        fullResult()
+            .withSuspectCommits(
+                List.of(
+                    new RcaResponse.SuspectCommit(
+                        "abcd1234",
+                        "Dana",
+                        "Add *yearly* report",
+                        Instant.parse("2026-12-12T17:30:00Z"),
+                        List.of(
+                            "last changed the lines around ReportRepository.java:42",
+                            "changed src/main/java/shop/ReportRepository.java, which the errors"
+                                + " point at"))));
+
+    String md = PostmortemRenderer.render(record(result, null), List.of());
+
+    assertThat(md)
+        .contains(
+            "## Suspect changes\n\n- `abcd1234` Add \\*yearly\\* report (Dana): last changed the"
+                + " lines around ReportRepository.java:42; changed")
+        .doesNotContain("## Suspect changes\n\n\n");
+    assertThat(md.indexOf("## Suspect changes")).isLessThan(md.indexOf("## Related changes"));
+    assertThat(PostmortemRenderer.render(record(fullResult(), null), List.of()))
+        .doesNotContain("Suspect changes");
+  }
+
+  @Test
   void render_escapesTableCellsAndSkipsEmptySections() {
     AnalysisRecord bare =
         new AnalysisRecord(

@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- Blame of error locations now works for files named only by their name, as in Java stack traces; they are looked up in the repository first
 - Chat no longer stores GitHub PATs in history or sends them to the LLM
 - Chat auto-fix now reuses the last RCA recommendations and code snippets
 - Frontend "Try again" retries the failed message instead of sending the chip text
@@ -12,6 +13,7 @@
 
 ### Added
 
+- `suspectCommits` in each analysis: up to 3 commits from the time window that last changed the error lines or changed the files in the errors, with reasons; also in the prompt, the chat and postmortem drafts
 - Web app "Past analyses" panel: review an analysis (correct, partly correct or wrong, with a note), filter by review, see review accuracy, open similar past incidents and download the postmortem draft; bundled frontend rebuilt
 - Postmortem drafts: `GET /api/v1/rca/analyses/{id}/postmortem` renders a saved analysis as Markdown (summary table, root cause, evidence, related commits, code, action-item checklist, review and similar past incidents); `download=true` saves it as `rca-<id>.md`
 - Similar past incidents: `GET /api/v1/rca/analyses/{id}/similar` ranks saved analyses by TF-IDF similarity of issue, root cause, evidence, file names and review notes; new analyses get up to 3 similar reviewed past incidents in their prompt (`RCA_PAST_INCIDENTS_IN_PROMPT`, on by default; never in evaluation runs)

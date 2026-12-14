@@ -387,6 +387,19 @@ public class ChatService {
       sb.append("\n");
     }
 
+    if (response.suspectCommits() != null && !response.suspectCommits().isEmpty()) {
+      var top = response.suspectCommits().getFirst();
+      sb.append("**Likely culprit:** `")
+          .append(top.commitId())
+          .append("` ")
+          .append(top.message())
+          .append(" (")
+          .append(top.author())
+          .append("), which ")
+          .append(String.join(" and ", top.reasons()))
+          .append("\n\n");
+    }
+
     if (response.codeSnippets() != null && !response.codeSnippets().isEmpty()) {
       sb.append("**Code:**\n");
       response.codeSnippets().stream()

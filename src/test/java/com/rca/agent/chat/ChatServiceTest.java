@@ -136,6 +136,40 @@ class ChatServiceTest {
   }
 
   @Test
+  void chat_analyzeAction_namesTheLikelyCulprit() {
+    String llmResponse =
+        """
+        {"action": "analyze", "message": "Analyzing now...", "params": {"issueDescription": "NPE"}}
+        """;
+    when(llmProvider.analyze(anyString())).thenReturn(llmResponse);
+    when(rcaService.analyze(any(), anyString()))
+        .thenReturn(
+            new RcaResponse(
+                    "Null pointer in UserService",
+                    "HIGH",
+                    List.of(),
+                    List.of(),
+                    List.of(),
+                    List.of(),
+                    Instant.now())
+                .withSuspectCommits(
+                    List.of(
+                        new RcaResponse.SuspectCommit(
+                            "bbbb2222",
+                            "Bo",
+                            "Cache users",
+                            Instant.now(),
+                            List.of("last changed the lines around UserService.java:42")))));
+
+    ChatResponse response = chatService.chat(new ChatRequest("check this", null));
+
+    assertThat(response.message())
+        .contains(
+            "**Likely culprit:** `bbbb2222` Cache users (Bo), which last changed the lines around"
+                + " UserService.java:42");
+  }
+
+  @Test
   void chat_analyzeAction_includesRecommendations() {
     String llmResponse =
         """

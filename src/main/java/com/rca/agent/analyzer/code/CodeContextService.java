@@ -126,6 +126,26 @@ public class CodeContextService {
     return sb.toString();
   }
 
+  /**
+   * Finds the file an error names in the repository, so tools that need a repository path, such as
+   * blame, can use it.
+   *
+   * @param repoPath absolute path to the git repository
+   * @param fileName the file as the error names it, such as {@code PaymentService.java}
+   * @return its path relative to the repository root, with {@code /} separators, or {@code null}
+   *     when it isn't there
+   */
+  public String resolveRepoPath(String repoPath, String fileName) {
+    try {
+      Path root = Path.of(repoPath);
+      Path found = findFile(root, fileName);
+      return found == null ? null : root.relativize(found).toString().replace('\\', '/');
+    } catch (IOException | RuntimeException e) {
+      log.debug("Could not look up {}: {}", fileName, e.getMessage());
+      return null;
+    }
+  }
+
   private Path findFile(Path repoRoot, String fileName) throws IOException {
     try (Stream<Path> stream = Files.walk(repoRoot)) {
       return stream

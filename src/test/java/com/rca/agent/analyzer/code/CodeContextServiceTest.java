@@ -187,4 +187,20 @@ class CodeContextServiceTest {
   private LogEntry entry(String message) {
     return new LogEntry(Instant.now(), "ERROR", message, "", Map.of());
   }
+
+  @Test
+  void resolveRepoPath_findsFileByNameOrPath() throws Exception {
+    Path file = tempDir.resolve("src/main/java/com/acme/UserService.java");
+    java.nio.file.Files.createDirectories(file.getParent());
+    java.nio.file.Files.writeString(file, "class UserService {}\n");
+
+    assertThat(service.resolveRepoPath(tempDir.toString(), "UserService.java"))
+        .isEqualTo("src/main/java/com/acme/UserService.java");
+    assertThat(
+            service.resolveRepoPath(tempDir.toString(), "src/main/java/com/acme/UserService.java"))
+        .isEqualTo("src/main/java/com/acme/UserService.java");
+    assertThat(service.resolveRepoPath(tempDir.toString(), "Missing.java")).isNull();
+    assertThat(service.resolveRepoPath(tempDir.resolve("nope").toString(), "UserService.java"))
+        .isNull();
+  }
 }
