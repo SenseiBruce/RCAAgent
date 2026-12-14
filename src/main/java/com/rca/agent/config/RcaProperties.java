@@ -1,5 +1,6 @@
 package com.rca.agent.config;
 
+import java.time.Duration;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.context.annotation.Configuration;
 
@@ -305,8 +306,10 @@ public class RcaProperties {
   public static class AlertProperties {
     private int workers = 2;
     private int queueCapacity = 20;
+    private Duration dedupWindow = Duration.ofMinutes(30);
     private GitHubAlertProperties github = new GitHubAlertProperties();
     private SentryAlertProperties sentry = new SentryAlertProperties();
+    private AlertmanagerProperties alertmanager = new AlertmanagerProperties();
     private SlackProperties slack = new SlackProperties();
 
     public int getWorkers() {
@@ -325,6 +328,18 @@ public class RcaProperties {
       this.queueCapacity = queueCapacity;
     }
 
+    /**
+     * How long a repeat of an alert that already started an analysis is skipped. Zero or negative
+     * turns this off.
+     */
+    public Duration getDedupWindow() {
+      return dedupWindow;
+    }
+
+    public void setDedupWindow(Duration dedupWindow) {
+      this.dedupWindow = dedupWindow;
+    }
+
     public GitHubAlertProperties getGithub() {
       return github;
     }
@@ -339,6 +354,14 @@ public class RcaProperties {
 
     public void setSentry(SentryAlertProperties sentry) {
       this.sentry = sentry;
+    }
+
+    public AlertmanagerProperties getAlertmanager() {
+      return alertmanager;
+    }
+
+    public void setAlertmanager(AlertmanagerProperties alertmanager) {
+      this.alertmanager = alertmanager;
     }
 
     public SlackProperties getSlack() {
@@ -422,9 +445,45 @@ public class RcaProperties {
     }
   }
 
+  /**
+   * Prometheus Alertmanager webhook settings. The webhook is off while {@code token} is blank;
+   * Alertmanager sends it as a bearer token ({@code http_config.authorization.credentials}).
+   */
+  public static class AlertmanagerProperties {
+    private String token;
+    private String repoUrl;
+    private String branch;
+
+    public String getToken() {
+      return token;
+    }
+
+    public void setToken(String token) {
+      this.token = token;
+    }
+
+    /** Repository to analyze for Alertmanager alerts; falls back to {@code rca.git.repo-url}. */
+    public String getRepoUrl() {
+      return repoUrl;
+    }
+
+    public void setRepoUrl(String repoUrl) {
+      this.repoUrl = repoUrl;
+    }
+
+    public String getBranch() {
+      return branch;
+    }
+
+    public void setBranch(String branch) {
+      this.branch = branch;
+    }
+  }
+
   /** Slack incoming webhook. Nothing is posted while {@code webhookUrl} is blank. */
   public static class SlackProperties {
     private String webhookUrl;
+    private String publicUrl;
 
     public String getWebhookUrl() {
       return webhookUrl;
@@ -433,12 +492,25 @@ public class RcaProperties {
     public void setWebhookUrl(String webhookUrl) {
       this.webhookUrl = webhookUrl;
     }
+
+    /**
+     * Where people reach this service, such as {@code https://rca.example.com}; when set (https
+     * only), Slack posts link to the analysis's postmortem draft.
+     */
+    public String getPublicUrl() {
+      return publicUrl;
+    }
+
+    public void setPublicUrl(String publicUrl) {
+      this.publicUrl = publicUrl;
+    }
   }
 
   /** Settings for the evaluation set of past incidents. */
   public static class EvalProperties {
     private boolean enabled = false;
     private String dir;
+    private String resultsDir;
     private double passThreshold = 0.7;
 
     public boolean isEnabled() {
@@ -455,6 +527,15 @@ public class RcaProperties {
 
     public void setDir(String dir) {
       this.dir = dir;
+    }
+
+    /** Directory for one JSON file per evaluation run; blank keeps runs in memory only. */
+    public String getResultsDir() {
+      return resultsDir;
+    }
+
+    public void setResultsDir(String resultsDir) {
+      this.resultsDir = resultsDir;
     }
 
     public double getPassThreshold() {

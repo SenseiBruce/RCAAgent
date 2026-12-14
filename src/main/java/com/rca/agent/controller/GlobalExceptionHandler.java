@@ -1,6 +1,8 @@
 package com.rca.agent.controller;
 
+import com.rca.agent.alert.GitHubRunException;
 import com.rca.agent.eval.EvalDisabledException;
+import com.rca.agent.eval.EvalRunNotFoundException;
 import com.rca.agent.eval.EvalRunningException;
 import com.rca.agent.eval.UnknownEvalCaseException;
 import com.rca.agent.fix.AutoFixException;
@@ -91,6 +93,24 @@ public class GlobalExceptionHandler {
         .body(errorBody(ex.getMessage(), ex.getClass().getSimpleName()));
   }
 
+  @ExceptionHandler(GitHubRunException.class)
+  public ResponseEntity<Map<String, Object>> handleGitHubRun(GitHubRunException ex) {
+    HttpStatus status =
+        switch (ex.reason()) {
+          case NOT_FOUND -> HttpStatus.NOT_FOUND;
+          case NOT_FINISHED, DID_NOT_FAIL -> HttpStatus.CONFLICT;
+          case GITHUB_ERROR -> HttpStatus.BAD_GATEWAY;
+        };
+    String error =
+        switch (ex.reason()) {
+          case NOT_FOUND -> "RunNotFound";
+          case NOT_FINISHED -> "RunNotFinished";
+          case DID_NOT_FAIL -> "RunDidNotFail";
+          case GITHUB_ERROR -> "GitHubError";
+        };
+    return ResponseEntity.status(status).body(errorBody(ex.getMessage(), error));
+  }
+
   @ExceptionHandler(AnalysisNotFoundException.class)
   public ResponseEntity<Map<String, Object>> handleAnalysisNotFound(AnalysisNotFoundException ex) {
     return ResponseEntity.status(HttpStatus.NOT_FOUND)
@@ -101,6 +121,12 @@ public class GlobalExceptionHandler {
   public ResponseEntity<Map<String, Object>> handleEvalDisabled(EvalDisabledException ex) {
     return ResponseEntity.status(HttpStatus.NOT_FOUND)
         .body(errorBody(ex.getMessage(), "EvalDisabled"));
+  }
+
+  @ExceptionHandler(EvalRunNotFoundException.class)
+  public ResponseEntity<Map<String, Object>> handleEvalRunNotFound(EvalRunNotFoundException ex) {
+    return ResponseEntity.status(HttpStatus.NOT_FOUND)
+        .body(errorBody(ex.getMessage(), "EvalRunNotFound"));
   }
 
   @ExceptionHandler(EvalRunningException.class)

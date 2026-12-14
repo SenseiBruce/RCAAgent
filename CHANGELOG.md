@@ -14,6 +14,14 @@
 ### Added
 
 - `suspectCommits` in each analysis: up to 3 commits from the time window that last changed the error lines or changed the files in the errors, with reasons; also in the prompt, the chat and postmortem drafts
+- Evaluation runs are kept (`RCA_EVAL_RESULTS_DIR` keeps them on disk) and compared with the previous run: cases that newly fail or pass and the biggest score drops; `GET /api/v1/rca/eval/runs` and `GET /api/v1/rca/eval/runs/{id}`
+- A GitHub Actions run link pasted into the chat is analyzed straight away, without a round trip through the model
+- `POST /api/v1/rca/analyze/github-run` analyzes a failed GitHub Actions run from its link, with its failed jobs' logs, and saves it to history
+- Slack alert posts name up to two past incidents that read alike, with their root cause and review, and link to the postmortem draft when `RCA_PUBLIC_URL` is set
+- Web app "Past analyses" panel: a Trends tab with incidents per day by severity, incidents that keep coming back and files that keep coming up; bundled frontend rebuilt
+- `GET /api/v1/rca/analyses/trends`: incidents per day, severity and source over the last `days`, the files that keep coming up, and groups of incidents that keep coming back
+- Prometheus Alertmanager webhook (`/api/v1/rca/webhooks/alertmanager`, bearer token `ALERTMANAGER_WEBHOOK_TOKEN`): each firing alert group starts one analysis, with every firing alert as a log line
+- Alert webhooks skip repeats: the same workflow failing again on the same commit, or the same Sentry issue, within `RCA_ALERTS_DEDUP_WINDOW` (default 30m) gets `200 duplicate` instead of a second analysis
 - Web app "Past analyses" panel: review an analysis (correct, partly correct or wrong, with a note), filter by review, see review accuracy, open similar past incidents and download the postmortem draft; bundled frontend rebuilt
 - Postmortem drafts: `GET /api/v1/rca/analyses/{id}/postmortem` renders a saved analysis as Markdown (summary table, root cause, evidence, related commits, code, action-item checklist, review and similar past incidents); `download=true` saves it as `rca-<id>.md`
 - Similar past incidents: `GET /api/v1/rca/analyses/{id}/similar` ranks saved analyses by TF-IDF similarity of issue, root cause, evidence, file names and review notes; new analyses get up to 3 similar reviewed past incidents in their prompt (`RCA_PAST_INCIDENTS_IN_PROMPT`, on by default; never in evaluation runs)

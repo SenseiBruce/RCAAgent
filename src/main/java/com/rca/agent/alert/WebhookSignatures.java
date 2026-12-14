@@ -9,11 +9,14 @@ import java.util.Locale;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
-/** HMAC-SHA256 checks for signed webhook bodies, compared in constant time. */
+/**
+ * HMAC-SHA256 checks for signed webhook bodies, and bearer token checks, compared in constant time.
+ */
 public final class WebhookSignatures {
 
   private static final String HMAC = "HmacSHA256";
   private static final String GITHUB_PREFIX = "sha256=";
+  private static final String BEARER = "Bearer ";
 
   private WebhookSignatures() {}
 
@@ -40,6 +43,33 @@ public final class WebhookSignatures {
    */
   public static boolean verifySentry(String secret, byte[] body, String header) {
     return matches(secret, body, header);
+  }
+
+  /**
+   * Checks an {@code Authorization: Bearer <token>} header, as Alertmanager sends it.
+   *
+   * @param token the expected token
+   * @param header the header value
+   * @return whether the header carries that token
+   */
+  public static boolean verifyBearer(String token, String header) {
+    if (token == null || token.isEmpty() || header == null) return false;
+    String trimmed = header.trim();
+    if (trimmed.length() < BEARER.length()
+        || !trimmed.regionMatches(true, 0, BEARER, 0, BEARER.length())) {
+      return false;
+    }
+    byte[] given = digest(trimmed.substring(BEARER.length()).trim());
+    return MessageDigest.isEqual(digest(token), given);
+  }
+
+  /** Hashes before comparing, so the comparison takes the same time whatever the lengths. */
+  private static byte[] digest(String value) {
+    try {
+      return MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
+    } catch (NoSuchAlgorithmException e) {
+      throw new IllegalStateException("SHA-256 unavailable", e);
+    }
   }
 
   /**
