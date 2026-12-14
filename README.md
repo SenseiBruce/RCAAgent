@@ -147,6 +147,18 @@ curl -s http://localhost:8080/api/v1/rca/analyze \
   -d '{"issueDescription":"NullPointerException on login","logContent":"ERROR NPE at UserService.java:42"}'
 ```
 
+### Analyze a GitHub Actions run
+
+Paste the link to a failed run and get its analysis, without setting up the webhook. The run's failed jobs' logs, repository, branch and the commits from the day before it are used, as for a webhook delivery, and the result is saved to history. Public repositories work without a token; private ones, and job logs, need `GITHUB_TOKEN` with read access to Actions. Links to a job in the run work too, and a link to an attempt analyzes that attempt rather than the latest. When GitHub rate-limits the service, the answer says so (502) instead of reporting the run as missing. For GitHub Enterprise, set `GITHUB_API_URL` and use links to that server.
+
+```bash
+curl -s -X POST http://localhost:8080/api/v1/rca/analyze/github-run \
+  -H 'Content-Type: application/json' \
+  -d '{"runUrl":"https://github.com/acme/shop/actions/runs/123456789"}'
+```
+
+A run that is still going or that didn't fail answers `409`, and one GitHub doesn't show answers `404`.
+
 ### Analysis history
 
 Every analysis from `/analyze` and from chat is saved, and the response carries its `analysisId`. Raw log content is not stored, and GitHub tokens and credentials in URLs are masked before saving. Set `RCA_HISTORY_DIR` to keep history across restarts.
