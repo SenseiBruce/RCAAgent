@@ -166,6 +166,39 @@ public class AlertService {
                     WebhookResult.ignored("Only alert rules and new issues start an analysis")));
   }
 
+  /**
+   * Handles a Prometheus Alertmanager webhook delivery.
+   *
+   * @param authorization the {@code Authorization} header
+   * @param body the raw body
+   * @return the answer for Alertmanager
+   */
+  public WebhookResult handleAlertmanager(String authorization, byte[] body) {
+    var alertmanager = properties.getAlerts().getAlertmanager();
+    Optional<WebhookResult> rejected =
+        checkDelivery(AlertmanagerParser.SOURCE, alertmanager.getToken(), body);
+    if (rejected.isPresent()) return rejected.get();
+    if (!WebhookSignatures.verifyBearer(alertmanager.getToken(), authorization)) {
+      return count(
+          AlertmanagerParser.SOURCE,
+          "bad_token",
+          WebhookResult.error(401, "BadToken", "Bearer token does not match"));
+    }
+    Optional<JsonNode> payload = readJson(body);
+    if (payload.isEmpty()) return count(AlertmanagerParser.SOURCE, "bad_json", badJson());
+    String repo = blankToNull(alertmanager.getRepoUrl());
+    if (repo == null) repo = blankToNull(properties.getGit().getRepoUrl());
+    String branch = blankToNull(alertmanager.getBranch());
+    return AlertmanagerParser.parse(payload.get(), repo, branch)
+        .map(this::submit)
+        .orElseGet(
+            () ->
+                count(
+                    AlertmanagerParser.SOURCE,
+                    "ignored",
+                    WebhookResult.ignored("Only firing alert groups start an analysis")));
+  }
+
   /** Answers a GitHub delivery whose body was over {@link #MAX_BODY_BYTES} and not read. */
   public WebhookResult rejectOversizedGitHub() {
     return rejectOversized(
@@ -176,6 +209,12 @@ public class AlertService {
   public WebhookResult rejectOversizedSentry() {
     return rejectOversized(
         SentryAlertParser.SOURCE, properties.getAlerts().getSentry().getSecret());
+  }
+
+  /** Answers an Alertmanager delivery whose body was over {@link #MAX_BODY_BYTES} and not read. */
+  public WebhookResult rejectOversizedAlertmanager() {
+    return rejectOversized(
+        AlertmanagerParser.SOURCE, properties.getAlerts().getAlertmanager().getToken());
   }
 
   private WebhookResult rejectOversized(String source, String secret) {

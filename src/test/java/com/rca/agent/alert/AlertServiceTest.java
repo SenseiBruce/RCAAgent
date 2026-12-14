@@ -31,6 +31,7 @@ class AlertServiceTest {
 
   private static final String GH_SECRET = "gh-secret";
   private static final String SENTRY_SECRET = "sentry-secret";
+  private static final String AM_TOKEN = "am-token";
 
   private RcaProperties properties;
   private RcaService rcaService;
@@ -57,6 +58,7 @@ class AlertServiceTest {
     properties = new RcaProperties();
     properties.getAlerts().getGithub().setSecret(GH_SECRET);
     properties.getAlerts().getSentry().setSecret(SENTRY_SECRET);
+    properties.getAlerts().getAlertmanager().setToken(AM_TOKEN);
     rcaService = mock(RcaService.class);
     logFetcher = mock(GitHubActionsLogFetcher.class);
     slack = mock(SlackNotifier.class);
@@ -366,6 +368,72 @@ class AlertServiceTest {
 
     assertThat(service.handleSentry("event_alert", sig, body).status()).isEqualTo(202);
     verify(rcaService, times(2)).analyze(any(), eq("sentry"));
+  }
+
+  @Test
+  void alertmanager_firingGroup_isAnalyzedAgainstConfiguredRepo() {
+    properties.getAlerts().getAlertmanager().setRepoUrl("https://github.com/acme/api.git");
+    properties.getAlerts().getAlertmanager().setBranch("prod");
+    byte[] body = bytes(AlertmanagerParserTest.FIRING);
+
+    WebhookResult answer = service.handleAlertmanager("Bearer " + AM_TOKEN, body);
+
+    assertThat(answer.status()).isEqualTo(202);
+    verify(rcaService)
+        .analyze(
+            argThat(
+                (RcaRequest r) ->
+                    r.issueDescription().startsWith("Prometheus alert 'HighErrorRate'")
+                        && r.logContent().contains("instance=api-2:8080")
+                        && r.repoPath().equals("https://github.com/acme/api.git")
+                        && r.branch().equals("prod")),
+            eq("alertmanager"));
+    verifyNoInteractions(logFetcher);
+    verify(slack).notifyResult(any(AlertEvent.class), eq(result));
+    assertThat(count("alertmanager", "accepted")).isEqualTo(1);
+  }
+
+  @Test
+  void alertmanager_resendOfSameGroup_isSkipped() {
+    properties.getGit().setRepoUrl("https://github.com/acme/default.git");
+    byte[] body = bytes(AlertmanagerParserTest.FIRING);
+    service.handleAlertmanager("Bearer " + AM_TOKEN, body);
+
+    WebhookResult repeat = service.handleAlertmanager("bearer " + AM_TOKEN, body);
+
+    assertThat(repeat.body()).containsEntry("status", "duplicate");
+    verify(rcaService, times(1))
+        .analyze(
+            argThat((RcaRequest r) -> "https://github.com/acme/default.git".equals(r.repoPath())),
+            eq("alertmanager"));
+  }
+
+  @Test
+  void alertmanager_badTokenResolvedOrMalformed() {
+    byte[] body = bytes(AlertmanagerParserTest.FIRING);
+    WebhookResult wrong = service.handleAlertmanager("Bearer nope", body);
+    assertThat(wrong.status()).isEqualTo(401);
+    assertThat(wrong.body()).containsEntry("code", "BadToken");
+    assertThat(service.handleAlertmanager(null, body).status()).isEqualTo(401);
+    assertThat(service.handleAlertmanager(AM_TOKEN, body).status()).isEqualTo(401);
+    assertThat(count("alertmanager", "bad_token")).isEqualTo(3);
+
+    byte[] resolved = bytes("{\"status\":\"resolved\",\"alerts\":[]}");
+    WebhookResult ignored = service.handleAlertmanager("Bearer " + AM_TOKEN, resolved);
+    assertThat(ignored.status()).isEqualTo(200);
+    assertThat(ignored.body()).containsEntry("status", "ignored");
+
+    byte[] bad = bytes("{oops");
+    assertThat(service.handleAlertmanager("Bearer " + AM_TOKEN, bad).status()).isEqualTo(400);
+    verifyNoInteractions(rcaService);
+  }
+
+  @Test
+  void alertmanager_withoutTokenIsDisabledAndOversizedIsRejected() {
+    assertThat(service.rejectOversizedAlertmanager().status()).isEqualTo(413);
+    properties.getAlerts().getAlertmanager().setToken(" ");
+    assertThat(service.handleAlertmanager("Bearer  ", bytes("{}")).status()).isEqualTo(404);
+    assertThat(service.rejectOversizedAlertmanager().status()).isEqualTo(404);
   }
 
   /** A clock the tests can move forward. */
