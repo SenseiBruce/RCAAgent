@@ -483,6 +483,7 @@ public class RcaProperties {
   /** Slack incoming webhook. Nothing is posted while {@code webhookUrl} is blank. */
   public static class SlackProperties {
     private String webhookUrl;
+    private String publicUrl;
 
     public String getWebhookUrl() {
       return webhookUrl;
@@ -490,6 +491,18 @@ public class RcaProperties {
 
     public void setWebhookUrl(String webhookUrl) {
       this.webhookUrl = webhookUrl;
+    }
+
+    /**
+     * Where people reach this service, such as {@code https://rca.example.com}; when set (https
+     * only), Slack posts link to the analysis's postmortem draft.
+     */
+    public String getPublicUrl() {
+      return publicUrl;
+    }
+
+    public void setPublicUrl(String publicUrl) {
+      this.publicUrl = publicUrl;
     }
   }
 

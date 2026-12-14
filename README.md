@@ -108,6 +108,7 @@ See [`.env.example`](.env.example) for every environment variable. Common values
 | `RCA_ALERTS_DEDUP_WINDOW` | How long a repeat of the same alert is skipped after it starts an analysis (`0` turns this off) | `30m` |
 | `SENTRY_REPO_URL` / `SENTRY_REPO_BRANCH` | Repository and branch to analyze for Sentry alerts | `GIT_REPO_URL`, default branch |
 | `SLACK_WEBHOOK_URL` | Slack incoming webhook (https) that receives each alert's result | empty (off) |
+| `RCA_PUBLIC_URL` | Where people reach this service (https), such as `https://rca.example.com`; Slack posts then link to each analysis's postmortem draft | empty |
 | `RCA_EVAL_ENABLED` | Turn on the evaluation API (each case is a real LLM call) | `false` |
 | `RCA_EVAL_DIR` | Directory with extra evaluation cases (`*.json`) | empty |
 | `RCA_EVAL_PASS_THRESHOLD` | Score a case needs to pass (0 to 1) | `0.7` |
@@ -204,7 +205,7 @@ curl -s 'http://localhost:8080/api/v1/rca/analyses/trends?days=30&tz=Asia/Kolkat
 
 ### Alert webhooks
 
-Alerts can start an analysis on their own. Each webhook stays off until its secret is set, checks the HMAC-SHA256 signature (for Alertmanager, the bearer token) on every delivery, and answers `202` once the analysis is queued (`503` if too many are already queued, so the sender retries). The result is saved to history and, when `SLACK_WEBHOOK_URL` is set, posted to Slack with the severity, root cause, first recommendation and a link back to the alert.
+Alerts can start an analysis on their own. Each webhook stays off until its secret is set, checks the HMAC-SHA256 signature (for Alertmanager, the bearer token) on every delivery, and answers `202` once the analysis is queued (`503` if too many are already queued, so the sender retries). The result is saved to history and, when `SLACK_WEBHOOK_URL` is set, posted to Slack with the severity, root cause, first recommendation and a link back to the alert. The post also names up to two past incidents that read like it (similarity 0.3 or more), with their root cause and how they were reviewed, so the team sees a problem coming back, and links to the postmortem draft when `RCA_PUBLIC_URL` is set.
 
 - **GitHub Actions:** add a repository or organization webhook pointing at `/api/v1/rca/webhooks/github`, content type `application/json`, with the "Workflow runs" event and your `GITHUB_WEBHOOK_SECRET`. Failed or timed-out runs are analyzed against the run's repository and branch, looking at commits from the 24 hours before the run. When `GITHUB_TOKEN` can read Actions, the tail of each failed job's log (`GITHUB_WEBHOOK_MAX_LOG_LINES`, default 300) is included.
 - **Sentry:** create an internal integration with the webhook URL `/api/v1/rca/webhooks/sentry`, turn on "Alert Rule Action" and the issue webhook, and set `SENTRY_WEBHOOK_SECRET` to its client secret. Add the integration as an action on an alert rule. The event's stack trace becomes the log input, so the analysis can open the failing lines in `SENTRY_REPO_URL`.

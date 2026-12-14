@@ -12,6 +12,7 @@
 
 ### Added
 
+- Slack alert posts name up to two past incidents that read alike, with their root cause and review, and link to the postmortem draft when `RCA_PUBLIC_URL` is set
 - Web app "Past analyses" panel: a Trends tab with incidents per day by severity, incidents that keep coming back and files that keep coming up; bundled frontend rebuilt
 - `GET /api/v1/rca/analyses/trends`: incidents per day, severity and source over the last `days`, the files that keep coming up, and groups of incidents that keep coming back
 - Prometheus Alertmanager webhook (`/api/v1/rca/webhooks/alertmanager`, bearer token `ALERTMANAGER_WEBHOOK_TOKEN`): each firing alert group starts one analysis, with every firing alert as a log line
