@@ -13,6 +13,8 @@ import com.rca.agent.model.RcaRequest;
  * @param timeWindow time window spec for commit correlation, or {@code null}
  * @param link link back to the alert, shown in Slack, or {@code null}
  * @param workflowRun the GitHub Actions run, when the alert came from one
+ * @param fingerprint identifies repeats of the same alert, such as the same failing commit or the
+ *     same Sentry issue, or {@code null} when repeats can't be told apart
  */
 public record AlertEvent(
     String source,
@@ -22,7 +24,21 @@ public record AlertEvent(
     String branch,
     String timeWindow,
     String link,
-    WorkflowRun workflowRun) {
+    WorkflowRun workflowRun,
+    String fingerprint) {
+
+  /** An alert with no fingerprint, so it is never treated as a repeat. */
+  public AlertEvent(
+      String source,
+      String issueDescription,
+      String logContent,
+      String repo,
+      String branch,
+      String timeWindow,
+      String link,
+      WorkflowRun workflowRun) {
+    this(source, issueDescription, logContent, repo, branch, timeWindow, link, workflowRun, null);
+  }
 
   /**
    * A GitHub Actions workflow run.

@@ -208,7 +208,7 @@ paths:
         "202":
           description: Analysis queued
         "200":
-          description: Ping answered or event ignored
+          description: Ping answered, event ignored, or a repeat of a recent alert (`status` is `duplicate`)
         "400":
           description: Empty or malformed body
         "401":
@@ -242,7 +242,7 @@ paths:
         "202":
           description: Analysis queued
         "200":
-          description: Resource ignored
+          description: Resource ignored, or a repeat of a recent alert (`status` is `duplicate`)
         "400":
           description: Empty or malformed body
         "401":

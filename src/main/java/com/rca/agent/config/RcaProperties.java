@@ -1,5 +1,6 @@
 package com.rca.agent.config;
 
+import java.time.Duration;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.context.annotation.Configuration;
 
@@ -305,6 +306,7 @@ public class RcaProperties {
   public static class AlertProperties {
     private int workers = 2;
     private int queueCapacity = 20;
+    private Duration dedupWindow = Duration.ofMinutes(30);
     private GitHubAlertProperties github = new GitHubAlertProperties();
     private SentryAlertProperties sentry = new SentryAlertProperties();
     private SlackProperties slack = new SlackProperties();
@@ -323,6 +325,18 @@ public class RcaProperties {
 
     public void setQueueCapacity(int queueCapacity) {
       this.queueCapacity = queueCapacity;
+    }
+
+    /**
+     * How long a repeat of an alert that already started an analysis is skipped. Zero or negative
+     * turns this off.
+     */
+    public Duration getDedupWindow() {
+      return dedupWindow;
+    }
+
+    public void setDedupWindow(Duration dedupWindow) {
+      this.dedupWindow = dedupWindow;
     }
 
     public GitHubAlertProperties getGithub() {
