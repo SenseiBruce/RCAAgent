@@ -138,6 +138,41 @@ class GitHubRunAnalyzerTest {
   }
 
   @Test
+  void rateLimit_isAGitHubError_notAMissingRun() {
+    server.enqueue(new MockResponse().setResponseCode(403).addHeader("x-ratelimit-remaining", "0"));
+    server.enqueue(new MockResponse().setResponseCode(403).addHeader("retry-after", "60"));
+    server.enqueue(new MockResponse().setResponseCode(429));
+
+    for (int i = 0; i < 3; i++) {
+      assertThatThrownBy(() -> analyzer.analyze(runUrl("/acme/shop/actions/runs/77")))
+          .isInstanceOfSatisfying(
+              GitHubRunException.class,
+              e -> {
+                assertThat(e.reason()).isEqualTo(GitHubRunException.Reason.GITHUB_ERROR);
+                assertThat(e.getMessage()).contains("limiting requests");
+              });
+    }
+  }
+
+  @Test
+  void attemptLink_readsThatAttemptAndItsJobs() throws Exception {
+    String run = FAILED_RUN.replace("https://github.com", "https://" + host);
+    server.enqueue(new MockResponse().setBody(run));
+    server.enqueue(
+        new MockResponse()
+            .setBody("{\"jobs\":[{\"id\":5,\"name\":\"test\",\"conclusion\":\"failure\"}]}"));
+    server.enqueue(new MockResponse().setBody("2026-12-13T10:04:00Z ##[error]Tests failed"));
+    when(rcaService.analyze(any(), eq("github-actions"))).thenReturn(result);
+
+    analyzer.analyze(runUrl("/acme/shop/actions/runs/77/attempts/1"));
+
+    assertThat(server.takeRequest().getPath())
+        .isEqualTo("/api/v3/repos/acme/shop/actions/runs/77/attempts/1");
+    assertThat(server.takeRequest().getPath())
+        .isEqualTo("/api/v3/repos/acme/shop/actions/runs/77/attempts/1/jobs?per_page=100");
+  }
+
+  @Test
   void withoutToken_readsPublicRunWithoutAuthorization() throws Exception {
     properties.getGit().setGithubToken("");
     server.enqueue(new MockResponse().setBody(FAILED_RUN));
@@ -167,13 +202,14 @@ class GitHubRunAnalyzerTest {
             GitHubRunAnalyzer.parseRunUrl(
                 " https://GitHub.com/acme/shop.web/actions/runs/9/attempts/2?pr=4#x ",
                 "github.com"))
-        .contains(new GitHubRunAnalyzer.RunRef("acme/shop.web", 9));
+        .contains(new GitHubRunAnalyzer.RunRef("acme/shop.web", 9, 2));
     for (String bad :
         List.of(
             "http://github.com/acme/shop/actions/runs/123",
             "https://user@github.com/acme/shop/actions/runs/123",
             "https://github.com.evil.com/acme/shop/actions/runs/123",
             "https://github.com/acme/shop/actions/runs/0",
+            "https://github.com/acme/shop/actions/runs/5/attempts/0",
             "https://github.com/acme/shop/actions/runs/abc",
             "https://github.com/acme/shop/pull/123",
             "https://github.com/acme/../shop/actions/runs/1",
