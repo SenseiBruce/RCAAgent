@@ -14,6 +14,8 @@
 
 - Web app "Past analyses" panel: a Trends tab with incidents per day by severity, incidents that keep coming back and files that keep coming up; bundled frontend rebuilt
 - `GET /api/v1/rca/analyses/trends`: incidents per day, severity and source over the last `days`, the files that keep coming up, and groups of incidents that keep coming back
+- Prometheus Alertmanager webhook (`/api/v1/rca/webhooks/alertmanager`, bearer token `ALERTMANAGER_WEBHOOK_TOKEN`): each firing alert group starts one analysis, with every firing alert as a log line
+- Alert webhooks skip repeats: the same workflow failing again on the same commit, or the same Sentry issue, within `RCA_ALERTS_DEDUP_WINDOW` (default 30m) gets `200 duplicate` instead of a second analysis
 - Web app "Past analyses" panel: review an analysis (correct, partly correct or wrong, with a note), filter by review, see review accuracy, open similar past incidents and download the postmortem draft; bundled frontend rebuilt
 - Postmortem drafts: `GET /api/v1/rca/analyses/{id}/postmortem` renders a saved analysis as Markdown (summary table, root cause, evidence, related commits, code, action-item checklist, review and similar past incidents); `download=true` saves it as `rca-<id>.md`
 - Similar past incidents: `GET /api/v1/rca/analyses/{id}/similar` ranks saved analyses by TF-IDF similarity of issue, root cause, evidence, file names and review notes; new analyses get up to 3 similar reviewed past incidents in their prompt (`RCA_PAST_INCIDENTS_IN_PROMPT`, on by default; never in evaluation runs)
