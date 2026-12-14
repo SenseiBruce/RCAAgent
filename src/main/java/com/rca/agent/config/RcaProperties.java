@@ -510,6 +510,7 @@ public class RcaProperties {
   public static class EvalProperties {
     private boolean enabled = false;
     private String dir;
+    private String resultsDir;
     private double passThreshold = 0.7;
 
     public boolean isEnabled() {
@@ -526,6 +527,15 @@ public class RcaProperties {
 
     public void setDir(String dir) {
       this.dir = dir;
+    }
+
+    /** Directory for one JSON file per evaluation run; blank keeps runs in memory only. */
+    public String getResultsDir() {
+      return resultsDir;
+    }
+
+    public void setResultsDir(String resultsDir) {
+      this.resultsDir = resultsDir;
     }
 
     public double getPassThreshold() {

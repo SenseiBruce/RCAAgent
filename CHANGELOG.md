@@ -12,6 +12,7 @@
 
 ### Added
 
+- Evaluation runs are kept (`RCA_EVAL_RESULTS_DIR` keeps them on disk) and compared with the previous run: cases that newly fail or pass and the biggest score drops; `GET /api/v1/rca/eval/runs` and `GET /api/v1/rca/eval/runs/{id}`
 - A GitHub Actions run link pasted into the chat is analyzed straight away, without a round trip through the model
 - `POST /api/v1/rca/analyze/github-run` analyzes a failed GitHub Actions run from its link, with its failed jobs' logs, and saves it to history
 - Slack alert posts name up to two past incidents that read alike, with their root cause and review, and link to the postmortem draft when `RCA_PUBLIC_URL` is set

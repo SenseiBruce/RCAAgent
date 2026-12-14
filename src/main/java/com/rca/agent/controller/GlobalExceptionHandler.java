@@ -2,6 +2,7 @@ package com.rca.agent.controller;
 
 import com.rca.agent.alert.GitHubRunException;
 import com.rca.agent.eval.EvalDisabledException;
+import com.rca.agent.eval.EvalRunNotFoundException;
 import com.rca.agent.eval.EvalRunningException;
 import com.rca.agent.eval.UnknownEvalCaseException;
 import com.rca.agent.fix.AutoFixException;
@@ -120,6 +121,12 @@ public class GlobalExceptionHandler {
   public ResponseEntity<Map<String, Object>> handleEvalDisabled(EvalDisabledException ex) {
     return ResponseEntity.status(HttpStatus.NOT_FOUND)
         .body(errorBody(ex.getMessage(), "EvalDisabled"));
+  }
+
+  @ExceptionHandler(EvalRunNotFoundException.class)
+  public ResponseEntity<Map<String, Object>> handleEvalRunNotFound(EvalRunNotFoundException ex) {
+    return ResponseEntity.status(HttpStatus.NOT_FOUND)
+        .body(errorBody(ex.getMessage(), "EvalRunNotFound"));
   }
 
   @ExceptionHandler(EvalRunningException.class)
