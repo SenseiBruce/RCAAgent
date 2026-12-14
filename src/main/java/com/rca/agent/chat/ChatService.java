@@ -2,6 +2,9 @@ package com.rca.agent.chat;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.rca.agent.alert.AlertEvent;
+import com.rca.agent.alert.GitHubRunAnalyzer;
+import com.rca.agent.alert.GitHubRunException;
 import com.rca.agent.config.RcaProperties;
 import com.rca.agent.fix.AutoFixException;
 import com.rca.agent.fix.AutoFixService;
@@ -17,6 +20,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -33,21 +37,44 @@ public class ChatService {
   private final RcaService rcaService;
   private final AutoFixService autoFixService;
   private final RcaProperties properties;
+  private final GitHubRunAnalyzer runAnalyzer;
   private final ObjectMapper objectMapper = new ObjectMapper();
   private final ConcurrentHashMap<String, List<ChatMessage>> sessions = new ConcurrentHashMap<>();
   private final ConcurrentHashMap<String, String> sessionTokens = new ConcurrentHashMap<>();
   private final ConcurrentHashMap<String, JsonNode> pendingFixes = new ConcurrentHashMap<>();
   private final ConcurrentHashMap<String, RcaResponse> lastRcaBySession = new ConcurrentHashMap<>();
+  // Repository and branch of the run a pasted link named, so a fix goes there.
+  private final ConcurrentHashMap<String, RunTarget> runTargetBySession = new ConcurrentHashMap<>();
 
   public ChatService(
       LlmProvider llmProvider,
       RcaService rcaService,
       AutoFixService autoFixService,
       RcaProperties properties) {
+    this(llmProvider, rcaService, autoFixService, properties, null);
+  }
+
+  /**
+   * Creates the chat service.
+   *
+   * @param llmProvider the model to chat with
+   * @param rcaService runs analyses
+   * @param autoFixService opens fix pull requests
+   * @param properties application settings
+   * @param runAnalyzer analyzes GitHub Actions run links pasted into the chat, or {@code null}
+   */
+  @Autowired
+  public ChatService(
+      LlmProvider llmProvider,
+      RcaService rcaService,
+      AutoFixService autoFixService,
+      RcaProperties properties,
+      GitHubRunAnalyzer runAnalyzer) {
     this.llmProvider = llmProvider;
     this.rcaService = rcaService;
     this.autoFixService = autoFixService;
     this.properties = properties;
+    this.runAnalyzer = runAnalyzer;
   }
 
   public void clearSession(String sessionId) {
@@ -58,6 +85,7 @@ public class ChatService {
     sessionTokens.remove(sessionId);
     pendingFixes.remove(sessionId);
     lastRcaBySession.remove(sessionId);
+    runTargetBySession.remove(sessionId);
   }
 
   public ChatResponse chat(ChatRequest request) {
@@ -131,6 +159,12 @@ public class ChatService {
     history.add(ChatMessage.user(userMsg));
     trimHistory(history);
 
+    Optional<String> runLink =
+        runAnalyzer == null ? Optional.empty() : runAnalyzer.findRunLink(userMsg);
+    if (runLink.isPresent()) {
+      return analyzeRunLink(runLink.get(), sessionId, history);
+    }
+
     String systemPrompt = buildSystemPrompt();
     String conversationContext = buildConversationContext(history);
     String fullPrompt = systemPrompt + "\n\n" + conversationContext;
@@ -144,6 +178,43 @@ public class ChatService {
     history.add(ChatMessage.assistant(llmResponse));
     List<String> quickReplies = suggestQuickReplies(llmResponse, history);
     return ChatResponse.reply(llmResponse, sessionId, quickReplies);
+  }
+
+  /**
+   * Analyzes a GitHub Actions run whose link was pasted into the chat, without asking the model
+   * first, since the link already says what to analyze.
+   */
+  private ChatResponse analyzeRunLink(String link, String sessionId, List<ChatMessage> history) {
+    String message;
+    try {
+      GitHubRunAnalyzer.RunAnalysis result = runAnalyzer.analyzeRun(link);
+      RcaResponse rca = result.response();
+      AlertEvent event = result.event();
+      lastRcaBySession.put(sessionId, rca);
+      runTargetBySession.put(sessionId, new RunTarget(event.repo(), event.branch()));
+      String intro = "I read that run from GitHub: " + event.issueDescription() + ".";
+      message = intro + "\n\n" + formatRcaResult(rca);
+      StringBuilder remembered =
+          new StringBuilder(intro).append(" Repository: ").append(event.repo());
+      if (event.branch() != null) remembered.append(", branch ").append(event.branch());
+      history.add(ChatMessage.assistant(remembered + ".\n\n" + formatRcaResult(rca)));
+      trimHistory(history);
+      return ChatResponse.withRca(
+          message,
+          sessionId,
+          "rca_complete",
+          List.of("✅ Yes, create a fix PR", "❌ No thanks", "📝 More details"),
+          ChatResponse.RcaCard.from(rca));
+    } catch (GitHubRunException | IllegalArgumentException e) {
+      message = "## ⚠️ I couldn't analyze that run\n\n" + e.getMessage();
+    } catch (RuntimeException e) {
+      log.warn("Run link analysis failed: {}", e.getMessage());
+      message = "## ⚠️ Analysis failed\n\n" + e.getMessage();
+    }
+    history.add(ChatMessage.assistant(message));
+    trimHistory(history);
+    return ChatResponse.withAction(
+        message, sessionId, "rca_failed", List.of("📋 Paste logs", "Investigate another issue"));
   }
 
   private List<String> suggestQuickReplies(String llmResponse, List<ChatMessage> history) {
@@ -204,6 +275,7 @@ public class ChatService {
           try {
             RcaResponse rcaResponse = rcaService.analyze(rcaRequest, "chat");
             lastRcaBySession.put(sessionId, rcaResponse);
+            runTargetBySession.remove(sessionId);
             resultMessage = formatRcaResult(rcaResponse);
             rcaCard = ChatResponse.RcaCard.from(rcaResponse);
           } catch (Exception e) {
@@ -274,11 +346,18 @@ public class ChatService {
   }
 
   private FixRequest buildFixRequest(JsonNode params, String sessionId) {
+    RunTarget runTarget = runTargetBySession.get(sessionId);
     String repoUrl = params.path("repoUrl").asText("");
+    if (repoUrl.isBlank() && runTarget != null && notBlank(runTarget.repoUrl())) {
+      repoUrl = runTarget.repoUrl();
+    }
     if (repoUrl.isBlank() && properties.getGit().getRepoUrl() != null) {
       repoUrl = properties.getGit().getRepoUrl();
     }
     String fixBranch = params.path("branch").asText("");
+    if (fixBranch.isBlank() && runTarget != null && notBlank(runTarget.branch())) {
+      fixBranch = runTarget.branch();
+    }
     if (fixBranch.isBlank()) {
       fixBranch = properties.getGit().getDefaultBranch();
     }
@@ -307,6 +386,13 @@ public class ChatService {
     return new FixRequest(
         repoUrl, fixBranch, rootCause, recommendations, snippets, issueDescription);
   }
+
+  private static boolean notBlank(String value) {
+    return value != null && !value.isBlank();
+  }
+
+  /** Where the run named by a pasted link lives. */
+  private record RunTarget(String repoUrl, String branch) {}
 
   private String buildSystemPrompt() {
     return """

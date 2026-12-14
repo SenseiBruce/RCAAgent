@@ -30,6 +30,41 @@ paths:
                 $ref: "#/components/schemas/RcaResponse"
         "400":
           description: Validation failed (`issueDescription` blank)
+  /api/v1/rca/analyze/github-run:
+    post:
+      summary: Analyze a failed GitHub Actions run from its link
+      description: >-
+        Reads the run from GitHub (`GITHUB_TOKEN` is needed for private repositories and for job
+        logs), then analyzes it the way the GitHub webhook does: the tail of each failed job's log,
+        the run's repository and branch, and commits from the 24 hours before it. The link must
+        point at the GitHub that `GITHUB_API_URL` belongs to.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [runUrl]
+              properties:
+                runUrl:
+                  type: string
+                  maxLength: 500
+                  example: https://github.com/acme/shop/actions/runs/123456789
+      responses:
+        "200":
+          description: Analysis result, saved to history with source `github-actions`
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RcaResponse"
+        "400":
+          description: The link is blank or isn't a run on the configured GitHub
+        "404":
+          description: "`RunNotFound`: GitHub has no such run, or it can't be read with the token"
+        "409":
+          description: "`RunNotFinished` or `RunDidNotFail`: the run is still going or didn't fail"
+        "502":
+          description: "`GitHubError`: GitHub could not be reached or answered with an error"
   /api/v1/rca/analyses:
     get:
       summary: List saved analyses, newest first
@@ -77,6 +112,31 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/FeedbackStats"
+  /api/v1/rca/analyses/trends:
+    get:
+      summary: Incident trends, hot files and recurring incidents
+      parameters:
+        - in: query
+          name: days
+          description: Days to cover, today included (1 to 90)
+          schema:
+            type: integer
+            default: 14
+        - in: query
+          name: tz
+          description: Time zone the days are counted in, such as Asia/Kolkata
+          schema:
+            type: string
+            default: UTC
+      responses:
+        "200":
+          description: Trends
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncidentTrends"
+        "400":
+          description: Unknown time zone or non-numeric days
   /api/v1/rca/analyses/{id}:
     get:
       summary: Get one saved analysis
@@ -208,7 +268,7 @@ paths:
         "202":
           description: Analysis queued
         "200":
-          description: Ping answered or event ignored
+          description: Ping answered, event ignored, or a repeat of a recent alert (`status` is `duplicate`)
         "400":
           description: Empty or malformed body
         "401":
@@ -242,11 +302,41 @@ paths:
         "202":
           description: Analysis queued
         "200":
-          description: Resource ignored
+          description: Resource ignored, or a repeat of a recent alert (`status` is `duplicate`)
         "400":
           description: Empty or malformed body
         "401":
           description: Signature does not match
+        "404":
+          description: Webhook not enabled
+        "413":
+          description: Body too large
+        "503":
+          description: Too many alerts queued; retry later
+  /api/v1/rca/webhooks/alertmanager:
+    post:
+      summary: Prometheus Alertmanager webhook
+      description: A firing alert group starts one analysis in the background; resolved groups are ignored. Off until ALERTMANAGER_WEBHOOK_TOKEN is set.
+      parameters:
+        - in: header
+          name: Authorization
+          description: "Bearer <ALERTMANAGER_WEBHOOK_TOKEN>"
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "202":
+          description: Analysis queued
+        "200":
+          description: Group resolved, or a repeat of a recent alert (`status` is `duplicate`)
+        "400":
+          description: Empty or malformed body
+        "401":
+          description: Bearer token does not match
         "404":
           description: Webhook not enabled
         "413":
@@ -564,6 +654,80 @@ components:
           type: number
           nullable: true
           description: Share of reviewed analyses marked correct, counting partial as half (0 to 1)
+    IncidentTrends:
+      type: object
+      properties:
+        from:
+          type: string
+          format: date-time
+        to:
+          type: string
+          format: date-time
+        zone:
+          type: string
+        days:
+          type: integer
+        total:
+          type: integer
+        bySeverity:
+          type: object
+          additionalProperties:
+            type: integer
+        bySource:
+          type: object
+          additionalProperties:
+            type: integer
+        perDay:
+          type: array
+          items:
+            type: object
+            properties:
+              date:
+                type: string
+                format: date
+              total:
+                type: integer
+              bySeverity:
+                type: object
+                additionalProperties:
+                  type: integer
+        hotFiles:
+          type: array
+          items:
+            type: object
+            properties:
+              path:
+                type: string
+              incidents:
+                type: integer
+              lastSeen:
+                type: string
+                format: date-time
+              analysisIds:
+                type: array
+                items:
+                  type: string
+        recurring:
+          type: array
+          items:
+            type: object
+            properties:
+              issueDescription:
+                type: string
+              severity:
+                type: string
+              count:
+                type: integer
+              firstSeen:
+                type: string
+                format: date-time
+              lastSeen:
+                type: string
+                format: date-time
+              analysisIds:
+                type: array
+                items:
+                  type: string
     RcaRequest:
       type: object
       required: [issueDescription]

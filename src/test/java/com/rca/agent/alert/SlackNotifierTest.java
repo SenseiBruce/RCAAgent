@@ -1,12 +1,22 @@
 package com.rca.agent.alert;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.rca.agent.config.RcaProperties;
+import com.rca.agent.history.AnalysisHistoryService;
+import com.rca.agent.history.FeedbackVerdict;
+import com.rca.agent.model.RcaRequest;
 import com.rca.agent.model.RcaResponse;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Optional;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
 import okhttp3.mockwebserver.RecordedRequest;
@@ -116,10 +126,100 @@ class SlackNotifierTest {
     assertThat(SlackNotifier.escape(null)).isEmpty();
   }
 
+  private String postedText() throws Exception {
+    return new ObjectMapper()
+        .readTree(server.takeRequest().getBody().readUtf8())
+        .path("text")
+        .asText();
+  }
+
+  private static RcaResponse response(String rootCause) {
+    return new RcaResponse(
+        rootCause,
+        "HIGH",
+        List.of(),
+        List.of(),
+        List.of(),
+        List.of("Raise the pool size"),
+        Instant.parse("2026-12-13T10:00:00Z"));
+  }
+
+  @Test
+  void notifyResult_namesReviewedPastIncidentsThatReadAlike() throws Exception {
+    AnalysisHistoryService history =
+        new AnalysisHistoryService(
+            new RcaProperties.HistoryProperties(),
+            Clock.fixed(Instant.parse("2026-12-10T08:00:00Z"), ZoneOffset.UTC));
+    RcaResponse past =
+        history.save(
+            new RcaRequest("Checkout pool exhausted <again>", null, null, null, null, null),
+            response("HikariCP connection pool exhausted by slow checkout queries"),
+            "api");
+    history.recordFeedback(past.analysisId(), FeedbackVerdict.CORRECT, null);
+    history.save(
+        new RcaRequest("Disk full on workers", null, null, null, null, null),
+        response("Log rotation stopped"),
+        "api");
+    RcaResponse now =
+        history.save(
+            new RcaRequest("Checkout connection pool exhausted", null, null, null, null, null),
+            response("HikariCP connection pool exhausted by slow checkout queries"),
+            "alertmanager");
+    properties.getAlerts().getSlack().setPublicUrl("https://rca.example.com/");
+    server.enqueue(new MockResponse().setResponseCode(200));
+
+    new TestableSlack(properties, server.url("/hook").toString(), history).notifyResult(event, now);
+
+    String text = postedText();
+    assertThat(text)
+        .contains("*Seen before:*")
+        .contains(
+            "• Checkout pool exhausted &lt;again&gt; — root cause: HikariCP connection pool"
+                + " exhausted by slow checkout queries (2026-12-10, reviewed: correct, `"
+                + past.analysisId()
+                + "`)")
+        .doesNotContain("Disk full")
+        .contains(
+            "<https://rca.example.com/api/v1/rca/analyses/"
+                + now.analysisId()
+                + "/postmortem|Postmortem draft>");
+  }
+
+  @Test
+  void notifyResult_withoutMatchesOrHttpsUrl_addsNothing() throws Exception {
+    AnalysisHistoryService history = mock(AnalysisHistoryService.class);
+    when(history.similarTo("id-1", SlackNotifier.MAX_SEEN_BEFORE + 3))
+        .thenReturn(Optional.of(List.of()));
+    properties.getAlerts().getSlack().setPublicUrl("http://rca.example.com");
+    server.enqueue(new MockResponse().setResponseCode(200));
+
+    new TestableSlack(properties, server.url("/hook").toString(), history)
+        .notifyResult(event, response("x").withAnalysisId("id-1"));
+
+    assertThat(postedText()).doesNotContain("Seen before").doesNotContain("Postmortem");
+  }
+
+  @Test
+  void notifyResult_stillPostsWhenHistoryFails() throws Exception {
+    AnalysisHistoryService history = mock(AnalysisHistoryService.class);
+    when(history.similarTo(any(), anyInt())).thenThrow(new IllegalStateException("disk"));
+    server.enqueue(new MockResponse().setResponseCode(200));
+
+    assertThat(
+            new TestableSlack(properties, server.url("/hook").toString(), history)
+                .notifyResult(event, response("x").withAnalysisId("id-1")))
+        .isTrue();
+    assertThat(postedText()).contains("*Root cause:* x").doesNotContain("Seen before");
+  }
+
   /** Lets tests post to the plain-http mock server. */
   private static final class TestableSlack extends SlackNotifier {
     TestableSlack(RcaProperties properties, String url) {
-      super(properties);
+      this(properties, url, null);
+    }
+
+    TestableSlack(RcaProperties properties, String url, AnalysisHistoryService history) {
+      super(properties, history);
       properties.getAlerts().getSlack().setWebhookUrl(url);
     }
 

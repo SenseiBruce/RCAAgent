@@ -2,6 +2,9 @@ package com.rca.agent.history;
 
 import jakarta.validation.Valid;
 import java.nio.charset.StandardCharsets;
+import java.time.DateTimeException;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.List;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
@@ -24,6 +27,8 @@ import org.springframework.web.bind.annotation.RestController;
  *       {@code feedback} and {@code limit}
  *   <li>{@code GET /api/v1/rca/analyses/stats} — how many analyses were reviewed, and how many of
  *       those were right
+ *   <li>{@code GET /api/v1/rca/analyses/trends} — incidents per day and severity, files that keep
+ *       coming up, and incidents that keep coming back, with optional {@code days} and {@code tz}
  *   <li>{@code GET /api/v1/rca/analyses/{id}} — one saved analysis in full
  *   <li>{@code GET /api/v1/rca/analyses/{id}/similar} — saved analyses that read like it
  *   <li>{@code GET /api/v1/rca/analyses/{id}/postmortem} — a Markdown postmortem draft
@@ -72,6 +77,26 @@ public class HistoryController {
   @GetMapping("/stats")
   public ResponseEntity<FeedbackStats> stats() {
     return ResponseEntity.ok(history.feedbackStats());
+  }
+
+  /**
+   * Adds up recent incidents: counts per day, severity and source, the files that keep coming up,
+   * and incidents that keep coming back.
+   *
+   * @param days days to cover, up to and including today (1 to 90)
+   * @param tz time zone the days are counted in, such as {@code Asia/Kolkata}; UTC by default
+   * @return the trends
+   */
+  @GetMapping("/trends")
+  public ResponseEntity<IncidentTrends> trends(
+      @RequestParam(defaultValue = "14") int days, @RequestParam(required = false) String tz) {
+    ZoneId zone;
+    try {
+      zone = tz == null || tz.isBlank() ? ZoneOffset.UTC : ZoneId.of(tz.trim());
+    } catch (DateTimeException e) {
+      throw new IllegalArgumentException("Unknown time zone: " + tz);
+    }
+    return ResponseEntity.ok(history.trends(days, zone));
   }
 
   /**

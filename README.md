@@ -103,8 +103,12 @@ See [`.env.example`](.env.example) for every environment variable. Common values
 | `RCA_PAST_INCIDENTS_IN_PROMPT` | Add reviewed past analyses that look like a new issue to its prompt | `true` |
 | `GITHUB_WEBHOOK_SECRET` | Turns on the GitHub Actions webhook; must match the secret set on the GitHub webhook | empty (off) |
 | `SENTRY_WEBHOOK_SECRET` | Turns on the Sentry webhook; the Sentry integration's client secret | empty (off) |
+| `ALERTMANAGER_WEBHOOK_TOKEN` | Turns on the Prometheus Alertmanager webhook; the bearer token Alertmanager sends | empty (off) |
+| `ALERTMANAGER_REPO_URL` / `ALERTMANAGER_REPO_BRANCH` | Repository and branch to analyze for Alertmanager alerts | `GIT_REPO_URL`, default branch |
+| `RCA_ALERTS_DEDUP_WINDOW` | How long a repeat of the same alert is skipped after it starts an analysis (`0` turns this off) | `30m` |
 | `SENTRY_REPO_URL` / `SENTRY_REPO_BRANCH` | Repository and branch to analyze for Sentry alerts | `GIT_REPO_URL`, default branch |
 | `SLACK_WEBHOOK_URL` | Slack incoming webhook (https) that receives each alert's result | empty (off) |
+| `RCA_PUBLIC_URL` | Where people reach this service (https), such as `https://rca.example.com`; Slack posts then link to each analysis's postmortem draft | empty |
 | `RCA_EVAL_ENABLED` | Turn on the evaluation API (each case is a real LLM call) | `false` |
 | `RCA_EVAL_DIR` | Directory with extra evaluation cases (`*.json`) | empty |
 | `RCA_EVAL_PASS_THRESHOLD` | Score a case needs to pass (0 to 1) | `0.7` |
@@ -120,6 +124,7 @@ Machine-readable schema: [docs/openapi.yaml](docs/openapi.yaml). Request bodies 
 | `POST` | `/api/v1/rca/analyze` | Root cause analysis (`issueDescription` required) |
 | `GET` | `/api/v1/rca/analyses` | Saved analyses, newest first (`q`, `severity`, `feedback`, `limit`) |
 | `GET` | `/api/v1/rca/analyses/stats` | How many analyses were reviewed and how many were right |
+| `GET` | `/api/v1/rca/analyses/trends` | Incidents per day, severity and source, files that keep coming up, and incidents that keep coming back (`days`, default 14; `tz`, default UTC) |
 | `GET` | `/api/v1/rca/analyses/{id}` | One saved analysis in full |
 | `GET` | `/api/v1/rca/analyses/{id}/similar` | Saved analyses that read like this one (`limit`, default 5) |
 | `GET` | `/api/v1/rca/analyses/{id}/postmortem` | A Markdown postmortem draft (`download=true` to save it as a file) |
@@ -144,6 +149,20 @@ curl -s http://localhost:8080/api/v1/rca/analyze \
   -d '{"issueDescription":"NullPointerException on login","logContent":"ERROR NPE at UserService.java:42"}'
 ```
 
+### Analyze a GitHub Actions run
+
+Paste the link to a failed run and get its analysis, without setting up the webhook. The run's failed jobs' logs, repository, branch and the commits from the day before it are used, as for a webhook delivery, and the result is saved to history. Public repositories work without a token; private ones, and job logs, need `GITHUB_TOKEN` with read access to Actions. Links to a job in the run work too, and a link to an attempt analyzes that attempt rather than the latest. When GitHub rate-limits the service, the answer says so (502) instead of reporting the run as missing. For GitHub Enterprise, set `GITHUB_API_URL` and use links to that server.
+
+```bash
+curl -s -X POST http://localhost:8080/api/v1/rca/analyze/github-run \
+  -H 'Content-Type: application/json' \
+  -d '{"runUrl":"https://github.com/acme/shop/actions/runs/123456789"}'
+```
+
+A run that is still going or that didn't fail answers `409`, and one GitHub doesn't show answers `404`.
+
+In the web app's chat, paste the run's link into a message and it is analyzed straight away, with the usual result card. You can then ask for a fix pull request as for any other analysis.
+
 ### Analysis history
 
 Every analysis from `/analyze` and from chat is saved, and the response carries its `analysisId`. Raw log content is not stored, and GitHub tokens and credentials in URLs are masked before saving. Set `RCA_HISTORY_DIR` to keep history across restarts.
@@ -155,7 +174,7 @@ curl -s http://localhost:8080/api/v1/rca/analyses/<analysisId>
 
 ### Reviewing analyses
 
-In the web app, open **Past analyses** and pick an analysis: you can mark it correct, partly correct or wrong with a note, download its postmortem draft, and open similar past incidents. The list shows each analysis's review, filters by review, and shows how many analyses were reviewed and how often they were right.
+In the web app, open **Past analyses** and pick an analysis: you can mark it correct, partly correct or wrong with a note, download its postmortem draft, and open similar past incidents. The list shows each analysis's review, filters by review, and shows how many analyses were reviewed and how often they were right. The **Trends** tab charts incidents per day by severity over the last 7, 14, 30 or 90 days (in your browser's time zone), lists incidents that keep coming back and files that keep coming up, and opens the newest analysis behind each.
 
 Mark whether an analysis found the real root cause, so you can see how often the agent is right and find the ones it got wrong. A review is a verdict (`CORRECT`, `PARTIAL` or `WRONG`) and an optional note of up to 2000 characters, such as what the cause turned out to be. A new review replaces the old one, and it is saved with the analysis (on disk too when `RCA_HISTORY_DIR` is set).
 
@@ -189,12 +208,36 @@ New analyses learn from reviewed ones. When an analysis from `/analyze`, chat or
 curl -s -OJ 'http://localhost:8080/api/v1/rca/analyses/<analysisId>/postmortem?download=true'
 ```
 
+`GET /api/v1/rca/analyses/trends` adds up the last `days` days (1 to 90, default 14, today included), counted in the time zone `tz` (default UTC):
+
+- `total`, `bySeverity` (most severe first) and `bySource` (`api`, `chat`, a webhook name)
+- `perDay`: one entry per day, oldest first, with zeros for quiet days, ready to chart
+- `hotFiles`: files that two or more analyses pointed at, in a code snippet or a related commit, with how many and which; up to 10
+- `recurring`: groups of two or more analyses that read alike (the same TF-IDF comparison as similar incidents, at a similarity of 0.35 or more), so you can see a problem coming back; up to 5
+
+```bash
+curl -s 'http://localhost:8080/api/v1/rca/analyses/trends?days=30&tz=Asia/Kolkata'
+```
+
 ### Alert webhooks
 
-Alerts can start an analysis on their own. Each webhook stays off until its secret is set, checks the HMAC-SHA256 signature on every delivery, and answers `202` once the analysis is queued (`503` if too many are already queued, so the sender retries). The result is saved to history and, when `SLACK_WEBHOOK_URL` is set, posted to Slack with the severity, root cause, first recommendation and a link back to the alert.
+Alerts can start an analysis on their own. Each webhook stays off until its secret is set, checks the HMAC-SHA256 signature (for Alertmanager, the bearer token) on every delivery, and answers `202` once the analysis is queued (`503` if too many are already queued, so the sender retries). The result is saved to history and, when `SLACK_WEBHOOK_URL` is set, posted to Slack with the severity, root cause, first recommendation and a link back to the alert. The post also names up to two past incidents that read like it (similarity 0.3 or more), with their root cause and how they were reviewed, so the team sees a problem coming back, and links to the postmortem draft when `RCA_PUBLIC_URL` is set.
 
 - **GitHub Actions:** add a repository or organization webhook pointing at `/api/v1/rca/webhooks/github`, content type `application/json`, with the "Workflow runs" event and your `GITHUB_WEBHOOK_SECRET`. Failed or timed-out runs are analyzed against the run's repository and branch, looking at commits from the 24 hours before the run. When `GITHUB_TOKEN` can read Actions, the tail of each failed job's log (`GITHUB_WEBHOOK_MAX_LOG_LINES`, default 300) is included.
 - **Sentry:** create an internal integration with the webhook URL `/api/v1/rca/webhooks/sentry`, turn on "Alert Rule Action" and the issue webhook, and set `SENTRY_WEBHOOK_SECRET` to its client secret. Add the integration as an action on an alert rule. The event's stack trace becomes the log input, so the analysis can open the failing lines in `SENTRY_REPO_URL`.
+- **Prometheus Alertmanager:** add a webhook receiver pointing at `/api/v1/rca/webhooks/alertmanager`, with `http_config.authorization.credentials` set to your `ALERTMANAGER_WEBHOOK_TOKEN` (Alertmanager sends it as a bearer token). Each firing alert group becomes one analysis of `ALERTMANAGER_REPO_URL`: every firing alert is a log line with its labels and summary, and commits from the 24 hours before the first alert started are checked. Resolved groups are ignored.
+
+```yaml
+receivers:
+  - name: rca-agent
+    webhook_configs:
+      - url: https://rca.example.com/api/v1/rca/webhooks/alertmanager
+        http_config:
+          authorization:
+            credentials: <ALERTMANAGER_WEBHOOK_TOKEN>
+```
+
+Repeats are skipped: when the same alert started an analysis within `RCA_ALERTS_DEDUP_WINDOW` (default 30 minutes), the webhook answers `200` with `"status": "duplicate"` and nothing is analyzed. A GitHub alert repeats when the same workflow fails again on the same commit, such as a re-run; a new commit is a new alert. A Sentry alert repeats when it is for the same Sentry issue, whether it came from an alert rule or the issue webhook; one without an issue id is always analyzed. An Alertmanager group repeats when Alertmanager resends it with the same firing alerts. An analysis that fails doesn't count, so the next copy is tried again.
 
 `rca.alerts.received` (tags `source`, `outcome`) counts deliveries in `/actuator/prometheus`.
 
