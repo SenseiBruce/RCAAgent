@@ -322,4 +322,61 @@ class HistoryControllerTest {
         .andExpect(status().isNotFound())
         .andExpect(jsonPath("$.code").value("AnalysisNotFound"));
   }
+
+  @Test
+  void trends_passesDaysAndZone() throws Exception {
+    IncidentTrends trends =
+        new IncidentTrends(
+            Instant.parse("2026-12-12T18:30:00Z"),
+            Instant.parse("2026-12-13T18:30:00Z"),
+            "Asia/Kolkata",
+            1,
+            2,
+            java.util.Map.of("HIGH", 2),
+            java.util.Map.of("api", 2),
+            List.of(new IncidentTrends.DayCount("2026-12-13", 2, java.util.Map.of("HIGH", 2))),
+            List.of(
+                new IncidentTrends.HotFile(
+                    "Repo.java", 2, Instant.parse("2026-12-13T08:00:00Z"), List.of("a", "b"))),
+            List.of());
+    when(history.trends(eq(1), eq(java.time.ZoneId.of("Asia/Kolkata")))).thenReturn(trends);
+
+    mockMvc
+        .perform(get("/api/v1/rca/analyses/trends").param("days", "1").param("tz", "Asia/Kolkata"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.zone").value("Asia/Kolkata"))
+        .andExpect(jsonPath("$.perDay[0].date").value("2026-12-13"))
+        .andExpect(jsonPath("$.hotFiles[0].path").value("Repo.java"))
+        .andExpect(jsonPath("$.from").value("2026-12-12T18:30:00Z"));
+  }
+
+  @Test
+  void trends_defaultsToFourteenDaysInUtc() throws Exception {
+    when(history.trends(eq(14), eq(java.time.ZoneOffset.UTC)))
+        .thenReturn(
+            new IncidentTrends(
+                Instant.parse("2026-11-30T00:00:00Z"),
+                Instant.parse("2026-12-14T00:00:00Z"),
+                "Z",
+                14,
+                0,
+                java.util.Map.of(),
+                java.util.Map.of(),
+                List.of(),
+                List.of(),
+                List.of()));
+
+    mockMvc
+        .perform(get("/api/v1/rca/analyses/trends"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.days").value(14));
+  }
+
+  @Test
+  void trends_unknownZone_isBadRequest() throws Exception {
+    mockMvc
+        .perform(get("/api/v1/rca/analyses/trends").param("tz", "Mars/Olympus"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("IllegalArgument"));
+  }
 }

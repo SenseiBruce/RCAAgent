@@ -15,6 +15,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -251,6 +252,19 @@ public class AnalysisHistoryService {
       }
     }
     return FeedbackStats.of(total, correct, partial, wrong);
+  }
+
+  /**
+   * Adds up incidents over the last few days: counts per day, severity and source, the files that
+   * keep coming up, and incidents that keep coming back.
+   *
+   * @param days days to cover, up to and including today, clamped to 1..90
+   * @param zone time zone the days are counted in
+   * @return the trends
+   */
+  public IncidentTrends trends(int days, ZoneId zone) {
+    return TrendCalculator.compute(
+        snapshot(), clock.instant(), days, zone, AnalysisHistoryService::textOf);
   }
 
   /**
