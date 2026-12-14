@@ -3,6 +3,7 @@ package com.rca.agent.history;
 import com.rca.agent.model.RcaResponse;
 import com.rca.agent.model.RcaResponse.CodeSnippet;
 import com.rca.agent.model.RcaResponse.GitChange;
+import com.rca.agent.model.RcaResponse.SuspectCommit;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
@@ -57,6 +58,24 @@ public final class PostmortemRenderer {
     if (result != null && notEmpty(result.evidenceFromLogs())) {
       section(md, "Evidence from logs");
       codeBlock(md, "text", String.join("\n", result.evidenceFromLogs()));
+    }
+
+    if (result != null && notEmpty(result.suspectCommits())) {
+      section(md, "Suspect changes");
+      for (SuspectCommit c : result.suspectCommits()) {
+        md.append("- ")
+            .append(code(c.commitId()))
+            .append(' ')
+            .append(inline(c.message()))
+            .append(" (")
+            .append(inline(c.author()))
+            .append(')');
+        if (notEmpty(c.reasons())) {
+          List<String> reasons = c.reasons().stream().map(PostmortemRenderer::inline).toList();
+          md.append(": ").append(String.join("; ", reasons));
+        }
+        md.append('\n');
+      }
     }
 
     if (result != null && notEmpty(result.relatedCommits())) {

@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 import com.rca.agent.analyzer.code.CodeContextService;
+import com.rca.agent.analyzer.code.FileReference;
 import com.rca.agent.analyzer.git.GitAnalyzerService;
 import com.rca.agent.analyzer.git.RepoResolver;
 import com.rca.agent.analyzer.git.RepoResolver.ResolvedRepo;
@@ -184,6 +185,52 @@ class RcaServiceTest {
 
     assertThat(response.relatedCommits()).hasSize(1);
     verify(gitAnalyzer, times(2)).getRecentCommits(eq("/repo"), eq("main"), any());
+  }
+
+  @Test
+  void analyze_findsSuspectCommitsFromBlameOfTheErrorLines() throws Exception {
+    RcaRequest request = new RcaRequest("issue", null, "ERROR log", "/repo", "main", null);
+    List<LogEntry> entries =
+        List.of(new LogEntry(Instant.now(), "ERROR", "err", "", java.util.Map.of()));
+    String path = "src/main/java/com/acme/UserService.java";
+    List<GitChange> commits =
+        List.of(
+            new GitChange("aaaa1111", "ann", "docs", Instant.now(), List.of("README.md")),
+            new GitChange("bbbb2222", "bo", "cache users", Instant.now(), List.of(path)));
+
+    when(repoResolver.resolve("/repo", "main")).thenReturn(new ResolvedRepo("/repo", false));
+    when(logAnalyzer.analyze(anyString())).thenReturn(entries);
+    when(logAnalyzer.summarizeForLlm(any())).thenReturn("LOG");
+    when(codeContext.extractFileReferences(entries))
+        .thenReturn(List.of(new FileReference("UserService.java", 42)));
+    when(codeContext.resolveRepoPath("/repo", "UserService.java")).thenReturn(path);
+    when(codeContext.summarizeForLlm(any())).thenReturn("CODE");
+    when(gitAnalyzer.blameFile("/repo", path, "main"))
+        .thenReturn("bbbb2222 (bo) L41: a\nbbbb2222 (bo) L42: b\n");
+    when(gitAnalyzer.getRecentCommits(eq("/repo"), eq("main"), any())).thenReturn(commits);
+    when(gitAnalyzer.summarizeForLlm(commits)).thenReturn("GIT SUMMARY");
+    when(llmProvider.analyze(anyString()))
+        .thenReturn("{\"rootCause\":\"bug\",\"severity\":\"HIGH\",\"recommendations\":[]}");
+    when(llmProvider.name()).thenReturn("test");
+
+    RcaResponse response = rcaService.analyze(request);
+
+    assertThat(response.suspectCommits())
+        .singleElement()
+        .satisfies(
+            s -> {
+              assertThat(s.commitId()).isEqualTo("bbbb2222");
+              assertThat(s.reasons()).contains("last changed the lines around UserService.java:42");
+            });
+    verify(promptService)
+        .renderRcaPrompt(
+            org.mockito.ArgumentMatchers.argThat(
+                vars ->
+                    vars.get("gitSummary").contains("BLAME ANALYSIS")
+                        && vars.get("gitSummary").contains("--- " + path + " ---")
+                        && vars.get("gitSummary").contains("[bbbb2222] bo - cache users")));
+    assertThat(history.find(response.analysisId()).orElseThrow().result().suspectCommits())
+        .hasSize(1);
   }
 
   @Test

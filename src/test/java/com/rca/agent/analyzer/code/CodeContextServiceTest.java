@@ -187,4 +187,34 @@ class CodeContextServiceTest {
   private LogEntry entry(String message) {
     return new LogEntry(Instant.now(), "ERROR", message, "", Map.of());
   }
+
+  @Test
+  void resolveRepoPath_findsFileByNameOrPath() throws Exception {
+    Path file = tempDir.resolve("src/main/java/com/acme/UserService.java");
+    java.nio.file.Files.createDirectories(file.getParent());
+    java.nio.file.Files.writeString(file, "class UserService {}\n");
+
+    assertThat(service.resolveRepoPath(tempDir.toString(), "UserService.java"))
+        .isEqualTo("src/main/java/com/acme/UserService.java");
+    assertThat(
+            service.resolveRepoPath(tempDir.toString(), "src/main/java/com/acme/UserService.java"))
+        .isEqualTo("src/main/java/com/acme/UserService.java");
+    assertThat(service.resolveRepoPath(tempDir.toString(), "Missing.java")).isNull();
+    assertThat(service.resolveRepoPath(tempDir.resolve("nope").toString(), "UserService.java"))
+        .isNull();
+    assertThat(service.resolveRepoPath(tempDir.toString(), "../outside/UserService.java")).isNull();
+  }
+
+  @Test
+  void resolveRepoPath_refusesABareNameThatMatchesSeveralFiles() throws Exception {
+    for (String dir : List.of("src/main/java/com/acme/a", "src/main/java/com/acme/b")) {
+      Path file = tempDir.resolve(dir + "/Config.java");
+      java.nio.file.Files.createDirectories(file.getParent());
+      java.nio.file.Files.writeString(file, "class Config {}\n");
+    }
+
+    assertThat(service.resolveRepoPath(tempDir.toString(), "Config.java")).isNull();
+    assertThat(service.resolveRepoPath(tempDir.toString(), "src/main/java/com/acme/b/Config.java"))
+        .isEqualTo("src/main/java/com/acme/b/Config.java");
+  }
 }

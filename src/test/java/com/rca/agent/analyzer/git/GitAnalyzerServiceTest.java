@@ -141,6 +141,30 @@ class GitAnalyzerServiceTest {
   }
 
   @Test
+  void blameFile_onABranch_blamesThatBranchNotTheCheckout() throws Exception {
+    try (Git git = initRepo()) {
+      git.getRepository().getConfig().setBoolean("commit", null, "gpgsign", false);
+      Files.writeString(tempDir.resolve("file.txt"), "line1\nline2\n");
+      git.add().addFilepattern(".").call();
+      git.commit().setMessage("add file").call();
+      git.checkout().setCreateBranch(true).setName("release").call();
+      Files.writeString(tempDir.resolve("file.txt"), "line1\nchanged\n");
+      git.add().addFilepattern(".").call();
+      git.commit()
+          .setMessage("change line 2")
+          .setAuthor(new org.eclipse.jgit.lib.PersonIdent("Release Dev", "rel@example.com"))
+          .call();
+      git.checkout().setName("main").call();
+
+      assertThat(service.blameFile(tempDir.toString(), "file.txt", "release"))
+          .contains("(Release Dev) L2: changed");
+      assertThat(service.blameFile(tempDir.toString(), "file.txt", null))
+          .doesNotContain("Release Dev")
+          .contains("L2: line2");
+    }
+  }
+
+  @Test
   void blameFile_nonExistentFile_returnsNotFound() throws Exception {
     try (Git git = initRepo()) {
       Files.writeString(tempDir.resolve("file.txt"), "content");

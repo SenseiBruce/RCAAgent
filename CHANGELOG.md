@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- Blame of error locations now works for files named only by their name, as in Java stack traces; they are looked up in the repository first
 - Chat no longer stores GitHub PATs in history or sends them to the LLM
 - Chat auto-fix now reuses the last RCA recommendations and code snippets
 - Frontend "Try again" retries the failed message instead of sending the chip text
@@ -12,6 +13,7 @@
 
 ### Added
 
+- `suspectCommits` in each analysis: up to 3 commits from the time window that last changed the error lines or changed the files in the errors, with reasons; also in the prompt, the chat and postmortem drafts
 - Evaluation runs are kept (`RCA_EVAL_RESULTS_DIR` keeps them on disk) and compared with the previous run: cases that newly fail or pass and the biggest score drops; `GET /api/v1/rca/eval/runs` and `GET /api/v1/rca/eval/runs/{id}`
 - A GitHub Actions run link pasted into the chat is analyzed straight away, without a round trip through the model
 - `POST /api/v1/rca/analyze/github-run` analyzes a failed GitHub Actions run from its link, with its failed jobs' logs, and saves it to history

@@ -6,6 +6,7 @@ import com.rca.agent.analyzer.code.FileReference;
 import com.rca.agent.analyzer.git.GitAnalyzerService;
 import com.rca.agent.analyzer.git.RepoResolver;
 import com.rca.agent.analyzer.git.RepoResolver.ResolvedRepo;
+import com.rca.agent.analyzer.git.SuspectCommitRanker;
 import com.rca.agent.analyzer.git.TimeWindowParser;
 import com.rca.agent.analyzer.git.TimeWindowParser.TimeRange;
 import com.rca.agent.analyzer.log.LogAnalyzerService;
@@ -16,12 +17,14 @@ import com.rca.agent.model.RcaRequest;
 import com.rca.agent.model.RcaResponse;
 import com.rca.agent.model.RcaResponse.CodeSnippet;
 import com.rca.agent.model.RcaResponse.GitChange;
+import com.rca.agent.model.RcaResponse.SuspectCommit;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -35,6 +38,9 @@ import org.springframework.stereotype.Service;
  */
 @Service
 public class RcaService {
+
+  /** How many error locations are looked up and blamed. */
+  private static final int MAX_BLAMED_FILES = 5;
 
   private static final Logger log = LoggerFactory.getLogger(RcaService.class);
   private final LogAnalyzerService logAnalyzer;
@@ -149,8 +155,12 @@ public class RcaService {
 
       // Step 4: Git analysis (recent commits + blame) with time-window correlation
       TimeRange timeWindow = resolveTimeWindow(request.timeWindow(), logEntries);
-      String gitSummary = analyzeGit(repoPath, request.branch(), fileRefs, timeWindow);
+      List<BlamedFile> blamed = blameErrorLocations(repoPath, request.branch(), fileRefs);
+      String gitSummary = analyzeGit(repoPath, request.branch(), blamed, timeWindow);
       List<GitChange> recentCommits = getCommits(repoPath, request.branch(), timeWindow);
+      List<SuspectCommit> suspects =
+          SuspectCommitRanker.rank(recentCommits, errorLocations(fileRefs, blamed));
+      gitSummary += SuspectCommitRanker.summarizeForLlm(suspects);
 
       // Step 5: Reviewed past incidents that look like this one
       String pastIncidents =
@@ -170,7 +180,7 @@ public class RcaService {
       String llmResponse = llmProvider.analyze(prompt);
 
       log.info("RCA analysis complete using provider: {}", llmProvider.name());
-      return parseResponse(llmResponse, codeSnippets, recentCommits);
+      return parseResponse(llmResponse, codeSnippets, recentCommits).withSuspectCommits(suspects);
     } finally {
       repoResolver.cleanup(resolvedRepo);
     }
@@ -224,7 +234,7 @@ public class RcaService {
   }
 
   private String analyzeGit(
-      String repoPath, String branch, List<FileReference> refs, TimeRange timeWindow) {
+      String repoPath, String branch, List<BlamedFile> blamed, TimeRange timeWindow) {
     if (repoPath == null) return "No git repo provided.";
     try {
       StringBuilder sb = new StringBuilder();
@@ -238,18 +248,12 @@ public class RcaService {
             .append("\n");
       }
 
-      if (!refs.isEmpty()) {
+      if (!blamed.isEmpty()) {
         sb.append("\nBLAME ANALYSIS (who last changed the error locations):\n\n");
-        for (FileReference ref : refs.stream().limit(5).toList()) {
-          try {
-            String blame = gitAnalyzer.blameFile(repoPath, ref.filePath());
-            if (!blame.startsWith("File not found")) {
-              sb.append("--- ").append(ref.filePath()).append(" ---\n");
-              sb.append(extractBlameAround(blame, ref.lineNumber())).append("\n");
-            }
-          } catch (Exception e) {
-            log.debug("Blame failed for {}: {}", ref.filePath(), e.getMessage());
-          }
+        for (BlamedFile b : blamed) {
+          if (b.blame() == null) continue;
+          sb.append("--- ").append(b.path()).append(" ---\n");
+          sb.append(extractBlameAround(b.blame(), b.ref().lineNumber())).append("\n");
         }
       }
       return sb.toString();
@@ -257,6 +261,49 @@ public class RcaService {
       log.error("Git analysis failed", e);
       return "Git analysis failed: " + e.getMessage();
     }
+  }
+
+  /** An error location with its repository path and blame, when the file was found. */
+  private record BlamedFile(FileReference ref, String path, String blame) {}
+
+  /**
+   * Blames the first error locations. A file named only by its name, as in a Java stack trace, is
+   * looked up in the repository first, since blame needs its path.
+   */
+  private List<BlamedFile> blameErrorLocations(
+      String repoPath, String branch, List<FileReference> refs) {
+    if (repoPath == null || refs.isEmpty()) return List.of();
+    List<BlamedFile> out = new java.util.ArrayList<>();
+    for (FileReference ref : refs.stream().limit(MAX_BLAMED_FILES).toList()) {
+      String resolved = codeContext.resolveRepoPath(repoPath, ref.filePath());
+      String path = resolved != null ? resolved : ref.filePath();
+      String blame = null;
+      try {
+        String text = gitAnalyzer.blameFile(repoPath, path, branch);
+        if (text != null && !text.startsWith("File not found")) blame = text;
+      } catch (Exception e) {
+        log.debug("Blame failed for {}: {}", path, e.getMessage());
+      }
+      out.add(new BlamedFile(ref, path, blame));
+    }
+    return out;
+  }
+
+  private static List<SuspectCommitRanker.ErrorLocation> errorLocations(
+      List<FileReference> refs, List<BlamedFile> blamed) {
+    List<SuspectCommitRanker.ErrorLocation> locations = new java.util.ArrayList<>();
+    for (BlamedFile b : blamed) {
+      locations.add(
+          new SuspectCommitRanker.ErrorLocation(
+              b.path(),
+              b.ref().lineNumber(),
+              SuspectCommitRanker.commitsNear(b.blame(), b.ref().lineNumber())));
+    }
+    for (FileReference ref : refs.stream().skip(blamed.size()).limit(MAX_BLAMED_FILES).toList()) {
+      locations.add(
+          new SuspectCommitRanker.ErrorLocation(ref.filePath(), ref.lineNumber(), Set.of()));
+    }
+    return locations;
   }
 
   private String extractBlameAround(String fullBlame, int targetLine) {
