@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -17,7 +18,11 @@ import com.rca.agent.model.RcaResponse;
 import com.rca.agent.service.RcaService;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -26,6 +31,7 @@ class AlertServiceTest {
 
   private static final String GH_SECRET = "gh-secret";
   private static final String SENTRY_SECRET = "sentry-secret";
+  private static final String AM_TOKEN = "am-token";
 
   private RcaProperties properties;
   private RcaService rcaService;
@@ -34,6 +40,7 @@ class AlertServiceTest {
   private DirectExecutorService executor;
   private SimpleMeterRegistry meters;
   private AlertService service;
+  private final MutableClock clock = new MutableClock(Instant.parse("2026-12-13T10:00:00Z"));
 
   private final RcaResponse result =
       new RcaResponse(
@@ -51,12 +58,13 @@ class AlertServiceTest {
     properties = new RcaProperties();
     properties.getAlerts().getGithub().setSecret(GH_SECRET);
     properties.getAlerts().getSentry().setSecret(SENTRY_SECRET);
+    properties.getAlerts().getAlertmanager().setToken(AM_TOKEN);
     rcaService = mock(RcaService.class);
     logFetcher = mock(GitHubActionsLogFetcher.class);
     slack = mock(SlackNotifier.class);
     executor = new DirectExecutorService();
     meters = new SimpleMeterRegistry();
-    service = new AlertService(properties, rcaService, logFetcher, slack, meters, executor);
+    service = new AlertService(properties, rcaService, logFetcher, slack, meters, executor, clock);
     when(rcaService.analyze(any(), anyString())).thenReturn(result);
   }
 
@@ -269,5 +277,190 @@ class AlertServiceTest {
     properties.getAlerts().getGithub().setSecret("");
     assertThat(service.rejectOversizedGitHub().status()).isEqualTo(404);
     verify(rcaService, never()).analyze(any(), anyString());
+  }
+
+  @Test
+  void github_repeatOfSameFailure_isSkippedWithinWindow() {
+    byte[] body = bytes(GitHubWorkflowRunParserTest.payload("completed", "failure"));
+    assertThat(service.handleGitHub("workflow_run", ghSig(body), body).status()).isEqualTo(202);
+
+    clock.advance(Duration.ofMinutes(10));
+    WebhookResult repeat = service.handleGitHub("workflow_run", ghSig(body), body);
+
+    assertThat(repeat.status()).isEqualTo(200);
+    assertThat(repeat.body()).containsEntry("status", "duplicate");
+    assertThat(repeat.body().get("reason").toString()).contains("2026-12-13T10:00:00Z");
+    verify(rcaService, times(1)).analyze(any(), anyString());
+    assertThat(count("github-actions", "duplicate")).isEqualTo(1);
+  }
+
+  @Test
+  void github_repeatAfterWindow_isAnalyzedAgain() {
+    byte[] body = bytes(GitHubWorkflowRunParserTest.payload("completed", "failure"));
+    service.handleGitHub("workflow_run", ghSig(body), body);
+
+    clock.advance(Duration.ofMinutes(30));
+    assertThat(service.handleGitHub("workflow_run", ghSig(body), body).status()).isEqualTo(202);
+    verify(rcaService, times(2)).analyze(any(), anyString());
+  }
+
+  @Test
+  void github_newCommit_isNotARepeat() {
+    byte[] first = bytes(GitHubWorkflowRunParserTest.payload("completed", "failure"));
+    byte[] second =
+        bytes(
+            GitHubWorkflowRunParserTest.payload("completed", "failure")
+                .replace("0123456789abcdef0123", "fedcba98765432100000"));
+    service.handleGitHub("workflow_run", ghSig(first), first);
+
+    assertThat(service.handleGitHub("workflow_run", ghSig(second), second).status()).isEqualTo(202);
+    verify(rcaService, times(2)).analyze(any(), anyString());
+  }
+
+  @Test
+  void failedAnalysis_letsTheNextCopyThrough() {
+    when(rcaService.analyze(any(), anyString()))
+        .thenThrow(new IllegalStateException("LLM down"))
+        .thenReturn(result);
+    byte[] body = bytes(GitHubWorkflowRunParserTest.payload("completed", "failure"));
+    service.handleGitHub("workflow_run", ghSig(body), body);
+
+    assertThat(service.handleGitHub("workflow_run", ghSig(body), body).status()).isEqualTo(202);
+    verify(slack).notifyResult(any(AlertEvent.class), eq(result));
+  }
+
+  @Test
+  void fullQueue_letsTheNextCopyThrough() {
+    byte[] body = bytes(GitHubWorkflowRunParserTest.payload("completed", "failure"));
+    executor.reject = true;
+    assertThat(service.handleGitHub("workflow_run", ghSig(body), body).status()).isEqualTo(503);
+
+    executor.reject = false;
+    assertThat(service.handleGitHub("workflow_run", ghSig(body), body).status()).isEqualTo(202);
+  }
+
+  @Test
+  void zeroWindow_turnsDedupOff() {
+    properties.getAlerts().setDedupWindow(Duration.ZERO);
+    byte[] body = bytes(GitHubWorkflowRunParserTest.payload("completed", "failure"));
+    service.handleGitHub("workflow_run", ghSig(body), body);
+    assertThat(service.handleGitHub("workflow_run", ghSig(body), body).status()).isEqualTo(202);
+    verify(rcaService, times(2)).analyze(any(), anyString());
+  }
+
+  @Test
+  void sentry_repeatOfSameIssue_isSkipped() {
+    byte[] body = bytes(SentryAlertParserTest.EVENT_ALERT);
+    String sig = WebhookSignatures.hmacHex(SENTRY_SECRET, body);
+    service.handleSentry("event_alert", sig, body);
+
+    WebhookResult repeat = service.handleSentry("event_alert", sig, body);
+    assertThat(repeat.status()).isEqualTo(200);
+    assertThat(repeat.body()).containsEntry("status", "duplicate");
+    verify(rcaService, times(1)).analyze(any(), eq("sentry"));
+  }
+
+  @Test
+  void sentry_withoutIssueId_isNeverTreatedAsARepeat() {
+    byte[] body = bytes(SentryAlertParserTest.EVENT_ALERT.replace("\"issue_id\": \"42\",", ""));
+    String sig = WebhookSignatures.hmacHex(SENTRY_SECRET, body);
+    service.handleSentry("event_alert", sig, body);
+
+    assertThat(service.handleSentry("event_alert", sig, body).status()).isEqualTo(202);
+    verify(rcaService, times(2)).analyze(any(), eq("sentry"));
+  }
+
+  @Test
+  void alertmanager_firingGroup_isAnalyzedAgainstConfiguredRepo() {
+    properties.getAlerts().getAlertmanager().setRepoUrl("https://github.com/acme/api.git");
+    properties.getAlerts().getAlertmanager().setBranch("prod");
+    byte[] body = bytes(AlertmanagerParserTest.FIRING);
+
+    WebhookResult answer = service.handleAlertmanager("Bearer " + AM_TOKEN, body);
+
+    assertThat(answer.status()).isEqualTo(202);
+    verify(rcaService)
+        .analyze(
+            argThat(
+                (RcaRequest r) ->
+                    r.issueDescription().startsWith("Prometheus alert 'HighErrorRate'")
+                        && r.logContent().contains("instance=api-2:8080")
+                        && r.repoPath().equals("https://github.com/acme/api.git")
+                        && r.branch().equals("prod")),
+            eq("alertmanager"));
+    verifyNoInteractions(logFetcher);
+    verify(slack).notifyResult(any(AlertEvent.class), eq(result));
+    assertThat(count("alertmanager", "accepted")).isEqualTo(1);
+  }
+
+  @Test
+  void alertmanager_resendOfSameGroup_isSkipped() {
+    properties.getGit().setRepoUrl("https://github.com/acme/default.git");
+    byte[] body = bytes(AlertmanagerParserTest.FIRING);
+    service.handleAlertmanager("Bearer " + AM_TOKEN, body);
+
+    WebhookResult repeat = service.handleAlertmanager("bearer " + AM_TOKEN, body);
+
+    assertThat(repeat.body()).containsEntry("status", "duplicate");
+    verify(rcaService, times(1))
+        .analyze(
+            argThat((RcaRequest r) -> "https://github.com/acme/default.git".equals(r.repoPath())),
+            eq("alertmanager"));
+  }
+
+  @Test
+  void alertmanager_badTokenResolvedOrMalformed() {
+    byte[] body = bytes(AlertmanagerParserTest.FIRING);
+    WebhookResult wrong = service.handleAlertmanager("Bearer nope", body);
+    assertThat(wrong.status()).isEqualTo(401);
+    assertThat(wrong.body()).containsEntry("code", "BadToken");
+    assertThat(service.handleAlertmanager(null, body).status()).isEqualTo(401);
+    assertThat(service.handleAlertmanager(AM_TOKEN, body).status()).isEqualTo(401);
+    assertThat(count("alertmanager", "bad_token")).isEqualTo(3);
+
+    byte[] resolved = bytes("{\"status\":\"resolved\",\"alerts\":[]}");
+    WebhookResult ignored = service.handleAlertmanager("Bearer " + AM_TOKEN, resolved);
+    assertThat(ignored.status()).isEqualTo(200);
+    assertThat(ignored.body()).containsEntry("status", "ignored");
+
+    byte[] bad = bytes("{oops");
+    assertThat(service.handleAlertmanager("Bearer " + AM_TOKEN, bad).status()).isEqualTo(400);
+    verifyNoInteractions(rcaService);
+  }
+
+  @Test
+  void alertmanager_withoutTokenIsDisabledAndOversizedIsRejected() {
+    assertThat(service.rejectOversizedAlertmanager().status()).isEqualTo(413);
+    properties.getAlerts().getAlertmanager().setToken(" ");
+    assertThat(service.handleAlertmanager("Bearer  ", bytes("{}")).status()).isEqualTo(404);
+    assertThat(service.rejectOversizedAlertmanager().status()).isEqualTo(404);
+  }
+
+  /** A clock the tests can move forward. */
+  private static final class MutableClock extends Clock {
+    private Instant now;
+
+    MutableClock(Instant now) {
+      this.now = now;
+    }
+
+    void advance(Duration by) {
+      now = now.plus(by);
+    }
+
+    @Override
+    public ZoneId getZone() {
+      return ZoneOffset.UTC;
+    }
+
+    @Override
+    public Clock withZone(ZoneId zone) {
+      return this;
+    }
+
+    @Override
+    public Instant instant() {
+      return now;
+    }
   }
 }

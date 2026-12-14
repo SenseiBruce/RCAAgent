@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -67,7 +68,18 @@ public final class GitHubWorkflowRunParser {
             branch,
             timeWindow(run),
             blankToNull(run.path("html_url").asText(null)),
-            new AlertEvent.WorkflowRun(fullName, runId)));
+            new AlertEvent.WorkflowRun(fullName, runId),
+            fingerprint(run, fullName, workflow, sha)));
+  }
+
+  /**
+   * The same workflow failing again on the same commit is a repeat, such as a re-run; a new commit
+   * is a new alert. Without a commit, re-runs of the same run (which keep its id) are the repeats.
+   */
+  private static String fingerprint(JsonNode run, String fullName, String workflow, String sha) {
+    String workflowKey = run.path("workflow_id").asText(workflow);
+    String commit = sha.isEmpty() ? "run:" + run.path("id").asText() : sha;
+    return String.join("|", SOURCE, fullName.toLowerCase(Locale.ROOT), workflowKey, commit);
   }
 
   /**

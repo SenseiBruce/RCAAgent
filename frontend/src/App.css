@@ -739,3 +739,34 @@ a.chip-btn {
   background: var(--red);
   border-color: var(--red);
 }
+
+/* Past analyses: list and trends tabs */
+.history-tabs { display: flex; gap: 6px; margin-bottom: 10px; }
+.history-tabs .chip-btn[aria-pressed='true'] { border-color: #58a6ff; color: #58a6ff; }
+
+.trends-controls { display: flex; justify-content: flex-end; margin-bottom: 8px; }
+.trends-summary { margin: 0 0 6px; font-weight: 600; }
+.trends-severities { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.trends-chart {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 96px;
+  padding: 4px 0;
+  border-bottom: 1px solid #30363d;
+}
+.trends-bar { flex: 1; height: 100%; display: flex; align-items: flex-end; min-width: 3px; }
+.trends-bar-stack {
+  width: 100%;
+  display: flex;
+  flex-direction: column-reverse;
+  border-radius: 2px 2px 0 0;
+  overflow: hidden;
+}
+.trends-bar-part { min-height: 2px; border: none; }
+.trends-bar-part.sev-critical { background: #f85149; }
+.trends-bar-part.sev-high { background: #d29922; }
+.trends-bar-part.sev-medium { background: #58a6ff; }
+.trends-bar-part.sev-low { background: #3fb950; }
+.trends-axis { display: flex; justify-content: space-between; margin: 4px 0 12px; }
+.trends-path { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-all; }

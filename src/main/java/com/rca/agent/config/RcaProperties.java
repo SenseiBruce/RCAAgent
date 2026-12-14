@@ -1,5 +1,6 @@
 package com.rca.agent.config;
 
+import java.time.Duration;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.context.annotation.Configuration;
 
@@ -305,8 +306,10 @@ public class RcaProperties {
   public static class AlertProperties {
     private int workers = 2;
     private int queueCapacity = 20;
+    private Duration dedupWindow = Duration.ofMinutes(30);
     private GitHubAlertProperties github = new GitHubAlertProperties();
     private SentryAlertProperties sentry = new SentryAlertProperties();
+    private AlertmanagerProperties alertmanager = new AlertmanagerProperties();
     private SlackProperties slack = new SlackProperties();
 
     public int getWorkers() {
@@ -325,6 +328,18 @@ public class RcaProperties {
       this.queueCapacity = queueCapacity;
     }
 
+    /**
+     * How long a repeat of an alert that already started an analysis is skipped. Zero or negative
+     * turns this off.
+     */
+    public Duration getDedupWindow() {
+      return dedupWindow;
+    }
+
+    public void setDedupWindow(Duration dedupWindow) {
+      this.dedupWindow = dedupWindow;
+    }
+
     public GitHubAlertProperties getGithub() {
       return github;
     }
@@ -339,6 +354,14 @@ public class RcaProperties {
 
     public void setSentry(SentryAlertProperties sentry) {
       this.sentry = sentry;
+    }
+
+    public AlertmanagerProperties getAlertmanager() {
+      return alertmanager;
+    }
+
+    public void setAlertmanager(AlertmanagerProperties alertmanager) {
+      this.alertmanager = alertmanager;
     }
 
     public SlackProperties getSlack() {
@@ -405,6 +428,41 @@ public class RcaProperties {
     }
 
     /** Repository to analyze for Sentry alerts; falls back to {@code rca.git.repo-url}. */
+    public String getRepoUrl() {
+      return repoUrl;
+    }
+
+    public void setRepoUrl(String repoUrl) {
+      this.repoUrl = repoUrl;
+    }
+
+    public String getBranch() {
+      return branch;
+    }
+
+    public void setBranch(String branch) {
+      this.branch = branch;
+    }
+  }
+
+  /**
+   * Prometheus Alertmanager webhook settings. The webhook is off while {@code token} is blank;
+   * Alertmanager sends it as a bearer token ({@code http_config.authorization.credentials}).
+   */
+  public static class AlertmanagerProperties {
+    private String token;
+    private String repoUrl;
+    private String branch;
+
+    public String getToken() {
+      return token;
+    }
+
+    public void setToken(String token) {
+      this.token = token;
+    }
+
+    /** Repository to analyze for Alertmanager alerts; falls back to {@code rca.git.repo-url}. */
     public String getRepoUrl() {
       return repoUrl;
     }
