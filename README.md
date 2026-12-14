@@ -157,7 +157,7 @@ curl -s http://localhost:8080/api/v1/rca/analyses/<analysisId>
 
 ### Reviewing analyses
 
-In the web app, open **Past analyses** and pick an analysis: you can mark it correct, partly correct or wrong with a note, download its postmortem draft, and open similar past incidents. The list shows each analysis's review, filters by review, and shows how many analyses were reviewed and how often they were right.
+In the web app, open **Past analyses** and pick an analysis: you can mark it correct, partly correct or wrong with a note, download its postmortem draft, and open similar past incidents. The list shows each analysis's review, filters by review, and shows how many analyses were reviewed and how often they were right. The **Trends** tab charts incidents per day by severity over the last 7, 14, 30 or 90 days (in your browser's time zone), lists incidents that keep coming back and files that keep coming up, and opens the newest analysis behind each.
 
 Mark whether an analysis found the real root cause, so you can see how often the agent is right and find the ones it got wrong. A review is a verdict (`CORRECT`, `PARTIAL` or `WRONG`) and an optional note of up to 2000 characters, such as what the cause turned out to be. A new review replaces the old one, and it is saved with the analysis (on disk too when `RCA_HISTORY_DIR` is set).
 

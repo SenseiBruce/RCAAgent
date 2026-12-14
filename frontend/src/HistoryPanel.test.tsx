@@ -261,4 +261,48 @@ describe('HistoryPanel', () => {
       expect(link).toHaveAttribute('download')
     })
   })
+
+  it('switches to trends and opens an analysis from them', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string) => {
+        if (url.startsWith('/api/v1/rca/analyses/trends')) {
+          return Promise.resolve(
+            jsonResponse({
+              days: 14,
+              zone: 'UTC',
+              total: 2,
+              bySeverity: { HIGH: 2 },
+              bySource: { api: 2 },
+              perDay: [{ date: '2026-12-13', total: 2, bySeverity: { HIGH: 2 } }],
+              hotFiles: [],
+              recurring: [
+                {
+                  issueDescription: 'Login fails with NPE',
+                  severity: 'HIGH',
+                  count: 2,
+                  firstSeen: '2026-12-12T10:00:00Z',
+                  lastSeen: '2026-12-13T10:00:00Z',
+                  analysisIds: ['abc-123', 'old-1']
+                }
+              ]
+            })
+          )
+        }
+        return Promise.resolve(
+          url.startsWith('/api/v1/rca/analyses/') ? jsonResponse(RECORD) : jsonResponse([SUMMARY])
+        )
+      })
+    )
+    render(<HistoryPanel onClose={() => {}} />)
+    await screen.findByText('Login fails with NPE')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Trends' }))
+    expect(screen.getByRole('button', { name: 'Trends' })).toHaveAttribute('aria-pressed', 'true')
+    expect(await screen.findByTestId('trends-summary')).toHaveTextContent('2 incidents')
+    expect(screen.queryByLabelText('Search past analyses')).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: /2×/ }))
+    expect(await screen.findByTestId('history-detail')).toBeInTheDocument()
+  })
 })

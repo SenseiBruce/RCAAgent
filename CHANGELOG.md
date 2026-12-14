@@ -12,6 +12,7 @@
 
 ### Added
 
+- Web app "Past analyses" panel: a Trends tab with incidents per day by severity, incidents that keep coming back and files that keep coming up; bundled frontend rebuilt
 - `GET /api/v1/rca/analyses/trends`: incidents per day, severity and source over the last `days`, the files that keep coming up, and groups of incidents that keep coming back
 - Prometheus Alertmanager webhook (`/api/v1/rca/webhooks/alertmanager`, bearer token `ALERTMANAGER_WEBHOOK_TOKEN`): each firing alert group starts one analysis, with every firing alert as a log line
 - Alert webhooks skip repeats: the same workflow failing again on the same commit, or the same Sentry issue, within `RCA_ALERTS_DEDUP_WINDOW` (default 30m) gets `200 duplicate` instead of a second analysis
