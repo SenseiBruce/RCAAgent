@@ -12,6 +12,7 @@
 
 ### Added
 
+- A GitHub Actions run link pasted into the chat is analyzed straight away, without a round trip through the model
 - `POST /api/v1/rca/analyze/github-run` analyzes a failed GitHub Actions run from its link, with its failed jobs' logs, and saves it to history
 - Slack alert posts name up to two past incidents that read alike, with their root cause and review, and link to the postmortem draft when `RCA_PUBLIC_URL` is set
 - Web app "Past analyses" panel: a Trends tab with incidents per day by severity, incidents that keep coming back and files that keep coming up; bundled frontend rebuilt
