@@ -134,14 +134,30 @@ public class EvalHistory {
   }
 
   /**
-   * Finds a saved run.
+   * Finds a saved run, in memory or, for one older than the latest {@value #MAX_RUNS}, in the
+   * directory.
    *
    * @param id the run's id
    * @return the report, or empty when there is none with that id
    */
   public synchronized Optional<EvalReport> find(String id) {
     if (id == null || !ID.matcher(id).matches()) return Optional.empty();
-    return runs.stream().filter(r -> id.equals(r.id())).findFirst();
+    Optional<EvalReport> inMemory = runs.stream().filter(r -> id.equals(r.id())).findFirst();
+    if (inMemory.isPresent() || dir == null) return inMemory;
+    Path file = dir.resolve(id + SUFFIX);
+    return Files.isRegularFile(file) ? read(file) : Optional.empty();
+  }
+
+  private Optional<EvalReport> read(Path file) {
+    try {
+      EvalReport report = mapper.readValue(file.toFile(), EvalReport.class);
+      if (stripSuffix(file).equals(report.id()) && report.results() != null) {
+        return Optional.of(report);
+      }
+    } catch (IOException e) {
+      log.warn("Skipping unreadable evaluation run {}: {}", file, e.getMessage());
+    }
+    return Optional.empty();
   }
 
   private void trim() {
@@ -180,16 +196,14 @@ public class EvalHistory {
           .filter(p -> p.getFileName().toString().endsWith(SUFFIX))
           .filter(p -> ID.matcher(stripSuffix(p)).matches())
           .forEach(
-              p -> {
-                try {
-                  EvalReport report = mapper.readValue(p.toFile(), EvalReport.class);
-                  if (stripSuffix(p).equals(report.id()) && report.results() != null) {
-                    runs.add(report);
-                  }
-                } catch (IOException e) {
-                  log.warn("Skipping unreadable evaluation run {}: {}", p, e.getMessage());
-                }
-              });
+              p ->
+                  read(p)
+                      .ifPresent(
+                          report -> {
+                            // Trim as we go, so memory stays bounded however many are on disk.
+                            runs.add(report);
+                            if (runs.size() > MAX_RUNS) trim();
+                          }));
     } catch (IOException e) {
       log.warn("Could not read evaluation runs from {}: {}", dir, e.getMessage());
     }

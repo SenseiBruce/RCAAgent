@@ -131,6 +131,23 @@ class EvalHistoryTest {
   }
 
   @Test
+  void runsPastTheLimit_stayOnDiskAndCanStillBeFound(@TempDir Path dir) {
+    EvalHistory history = new EvalHistory(dir.toString());
+    EvalReport first = report("p", 0, result("a", 1));
+    history.save(first);
+    for (int i = 1; i <= EvalHistory.MAX_RUNS + 5; i++)
+      history.save(report("p", i, result("a", 1)));
+
+    assertThat(history.list()).hasSize(EvalHistory.MAX_RUNS).doesNotContain(first);
+    assertThat(history.find(first.id())).map(EvalReport::id).contains(first.id());
+
+    EvalHistory reloaded = new EvalHistory(dir.toString());
+    assertThat(reloaded.list()).hasSize(EvalHistory.MAX_RUNS);
+    assertThat(reloaded.list().get(0).startedAt()).isEqualTo(history.list().get(0).startedAt());
+    assertThat(reloaded.find(first.id())).isPresent();
+  }
+
+  @Test
   void find_ignoresIdsThatAreNotRunIds() {
     EvalHistory history = new EvalHistory(null);
     assertThat(history.find("../etc/passwd")).isEmpty();
