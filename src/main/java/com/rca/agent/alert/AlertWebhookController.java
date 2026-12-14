@@ -18,9 +18,11 @@ import org.springframework.web.bind.annotation.RestController;
  *       are analyzed. Signed with {@code GITHUB_WEBHOOK_SECRET}.
  *   <li>{@code POST /api/v1/rca/webhooks/sentry} — Sentry alert rules and new issues. Signed with
  *       {@code SENTRY_WEBHOOK_SECRET}.
+ *   <li>{@code POST /api/v1/rca/webhooks/alertmanager} — Prometheus Alertmanager; firing alert
+ *       groups are analyzed. Authorized with the bearer token {@code ALERTMANAGER_WEBHOOK_TOKEN}.
  * </ul>
  *
- * <p>Both answer 202 once the analysis is queued; the result is saved to history and posted to
+ * <p>Each answers 202 once the analysis is queued; the result is saved to history and posted to
  * Slack when {@code SLACK_WEBHOOK_URL} is set.
  */
 @RestController
@@ -53,6 +55,16 @@ public class AlertWebhookController {
     byte[] body = readBounded(request);
     if (body == null) return toResponse(alertService.rejectOversizedSentry());
     return toResponse(alertService.handleSentry(resource, signature, body));
+  }
+
+  @PostMapping("/alertmanager")
+  public ResponseEntity<Map<String, String>> alertmanager(
+      @RequestHeader(value = "Authorization", required = false) String authorization,
+      HttpServletRequest request)
+      throws IOException {
+    byte[] body = readBounded(request);
+    if (body == null) return toResponse(alertService.rejectOversizedAlertmanager());
+    return toResponse(alertService.handleAlertmanager(authorization, body));
   }
 
   /**

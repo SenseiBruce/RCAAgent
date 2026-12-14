@@ -39,6 +39,7 @@ rca:
   alerts:
     workers: ${RCA_ALERTS_WORKERS:2}
     queue-capacity: ${RCA_ALERTS_QUEUE_CAPACITY:20}
+    dedup-window: ${RCA_ALERTS_DEDUP_WINDOW:30m}
     github:
       secret: ${GITHUB_WEBHOOK_SECRET:}
       api-url: ${GITHUB_API_URL:https://api.github.com}
@@ -48,6 +49,10 @@ rca:
       secret: ${SENTRY_WEBHOOK_SECRET:}
       repo-url: ${SENTRY_REPO_URL:}
       branch: ${SENTRY_REPO_BRANCH:}
+    alertmanager:
+      token: ${ALERTMANAGER_WEBHOOK_TOKEN:}
+      repo-url: ${ALERTMANAGER_REPO_URL:}
+      branch: ${ALERTMANAGER_REPO_BRANCH:}
     slack:
       webhook-url: ${SLACK_WEBHOOK_URL:}
 

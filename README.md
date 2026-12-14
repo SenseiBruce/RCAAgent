@@ -103,6 +103,9 @@ See [`.env.example`](.env.example) for every environment variable. Common values
 | `RCA_PAST_INCIDENTS_IN_PROMPT` | Add reviewed past analyses that look like a new issue to its prompt | `true` |
 | `GITHUB_WEBHOOK_SECRET` | Turns on the GitHub Actions webhook; must match the secret set on the GitHub webhook | empty (off) |
 | `SENTRY_WEBHOOK_SECRET` | Turns on the Sentry webhook; the Sentry integration's client secret | empty (off) |
+| `ALERTMANAGER_WEBHOOK_TOKEN` | Turns on the Prometheus Alertmanager webhook; the bearer token Alertmanager sends | empty (off) |
+| `ALERTMANAGER_REPO_URL` / `ALERTMANAGER_REPO_BRANCH` | Repository and branch to analyze for Alertmanager alerts | `GIT_REPO_URL`, default branch |
+| `RCA_ALERTS_DEDUP_WINDOW` | How long a repeat of the same alert is skipped after it starts an analysis (`0` turns this off) | `30m` |
 | `SENTRY_REPO_URL` / `SENTRY_REPO_BRANCH` | Repository and branch to analyze for Sentry alerts | `GIT_REPO_URL`, default branch |
 | `SLACK_WEBHOOK_URL` | Slack incoming webhook (https) that receives each alert's result | empty (off) |
 | `RCA_EVAL_ENABLED` | Turn on the evaluation API (each case is a real LLM call) | `false` |
@@ -201,10 +204,23 @@ curl -s 'http://localhost:8080/api/v1/rca/analyses/trends?days=30&tz=Asia/Kolkat
 
 ### Alert webhooks
 
-Alerts can start an analysis on their own. Each webhook stays off until its secret is set, checks the HMAC-SHA256 signature on every delivery, and answers `202` once the analysis is queued (`503` if too many are already queued, so the sender retries). The result is saved to history and, when `SLACK_WEBHOOK_URL` is set, posted to Slack with the severity, root cause, first recommendation and a link back to the alert.
+Alerts can start an analysis on their own. Each webhook stays off until its secret is set, checks the HMAC-SHA256 signature (for Alertmanager, the bearer token) on every delivery, and answers `202` once the analysis is queued (`503` if too many are already queued, so the sender retries). The result is saved to history and, when `SLACK_WEBHOOK_URL` is set, posted to Slack with the severity, root cause, first recommendation and a link back to the alert.
 
 - **GitHub Actions:** add a repository or organization webhook pointing at `/api/v1/rca/webhooks/github`, content type `application/json`, with the "Workflow runs" event and your `GITHUB_WEBHOOK_SECRET`. Failed or timed-out runs are analyzed against the run's repository and branch, looking at commits from the 24 hours before the run. When `GITHUB_TOKEN` can read Actions, the tail of each failed job's log (`GITHUB_WEBHOOK_MAX_LOG_LINES`, default 300) is included.
 - **Sentry:** create an internal integration with the webhook URL `/api/v1/rca/webhooks/sentry`, turn on "Alert Rule Action" and the issue webhook, and set `SENTRY_WEBHOOK_SECRET` to its client secret. Add the integration as an action on an alert rule. The event's stack trace becomes the log input, so the analysis can open the failing lines in `SENTRY_REPO_URL`.
+- **Prometheus Alertmanager:** add a webhook receiver pointing at `/api/v1/rca/webhooks/alertmanager`, with `http_config.authorization.credentials` set to your `ALERTMANAGER_WEBHOOK_TOKEN` (Alertmanager sends it as a bearer token). Each firing alert group becomes one analysis of `ALERTMANAGER_REPO_URL`: every firing alert is a log line with its labels and summary, and commits from the 24 hours before the first alert started are checked. Resolved groups are ignored.
+
+```yaml
+receivers:
+  - name: rca-agent
+    webhook_configs:
+      - url: https://rca.example.com/api/v1/rca/webhooks/alertmanager
+        http_config:
+          authorization:
+            credentials: <ALERTMANAGER_WEBHOOK_TOKEN>
+```
+
+Repeats are skipped: when the same alert started an analysis within `RCA_ALERTS_DEDUP_WINDOW` (default 30 minutes), the webhook answers `200` with `"status": "duplicate"` and nothing is analyzed. A GitHub alert repeats when the same workflow fails again on the same commit, such as a re-run; a new commit is a new alert. A Sentry alert repeats when it is for the same Sentry issue, whether it came from an alert rule or the issue webhook; one without an issue id is always analyzed. An Alertmanager group repeats when Alertmanager resends it with the same firing alerts. An analysis that fails doesn't count, so the next copy is tried again.
 
 `rca.alerts.received` (tags `source`, `outcome`) counts deliveries in `/actuator/prometheus`.
 
