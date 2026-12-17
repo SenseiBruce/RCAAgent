@@ -13,6 +13,7 @@
 
 ### Added
 
+- `POST /api/v1/rca/analyses/{id}/postmortem/issue` opens a saved analysis's postmortem draft as a GitHub issue and remembers it (`postmortemIssue` on the analysis), so asking again returns the same issue; the caller's `X-GitHub-Token` can target any repository, the service's `GITHUB_TOKEN` only the analysis's own repository or `GIT_REPO_URL`
 - `suspectCommits` in each analysis: up to 3 commits from the time window that last changed the error lines or changed the files in the errors, with reasons; also in the prompt, the chat and postmortem drafts
 - Evaluation runs are kept (`RCA_EVAL_RESULTS_DIR` keeps them on disk) and compared with the previous run: cases that newly fail or pass and the biggest score drops; `GET /api/v1/rca/eval/runs` and `GET /api/v1/rca/eval/runs/{id}`
 - A GitHub Actions run link pasted into the chat is analyzed straight away, without a round trip through the model

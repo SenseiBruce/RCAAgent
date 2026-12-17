@@ -207,6 +207,58 @@ paths:
                 type: string
         "404":
           description: Unknown id
+  /api/v1/rca/analyses/{id}/postmortem/issue:
+    post:
+      summary: Open the postmortem draft as a GitHub issue
+      description: >-
+        Opens the draft (cut to 60000 characters if longer) as an issue titled "Postmortem: <issue>".
+        With X-GitHub-Token the issue can go to any repository that token can write to; without it,
+        GITHUB_TOKEN is used and only the analysis's repository or GIT_REPO_URL is allowed. The issue
+        is saved with the analysis, and asking again for the same repository returns it instead of
+        opening another.
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - in: header
+          name: X-GitHub-Token
+          required: false
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                repo:
+                  type: string
+                  maxLength: 300
+                  description: owner/name or a GitHub repository URL; the analysis's repository when left out
+      responses:
+        "201":
+          description: Issue opened
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PostmortemIssue"
+        "200":
+          description: The issue this analysis was already opened as in that repository
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PostmortemIssue"
+        "400":
+          description: No token, or no GitHub repository (GitHubTokenMissing, RepositoryMissing)
+        "403":
+          description: GITHUB_TOKEN may not open issues in that repository; send X-GitHub-Token (RepositoryNotAllowed)
+        "404":
+          description: Unknown id
+        "502":
+          description: GitHub refused or could not be reached (GitHubError)
   /api/v1/rca/analyses/{id}/feedback:
     parameters:
       - in: path
@@ -606,6 +658,23 @@ components:
           allOf:
             - $ref: "#/components/schemas/AnalysisFeedback"
           nullable: true
+        postmortemIssue:
+          allOf:
+            - $ref: "#/components/schemas/PostmortemIssue"
+          nullable: true
+    PostmortemIssue:
+      type: object
+      properties:
+        repo:
+          type: string
+          description: owner/name
+        number:
+          type: integer
+        url:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
     SimilarAnalysis:
       type: object
       properties:

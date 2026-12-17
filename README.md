@@ -128,6 +128,7 @@ Machine-readable schema: [docs/openapi.yaml](docs/openapi.yaml). Request bodies 
 | `GET` | `/api/v1/rca/analyses/{id}` | One saved analysis in full |
 | `GET` | `/api/v1/rca/analyses/{id}/similar` | Saved analyses that read like this one (`limit`, default 5) |
 | `GET` | `/api/v1/rca/analyses/{id}/postmortem` | A Markdown postmortem draft (`download=true` to save it as a file) |
+| `POST` | `/api/v1/rca/analyses/{id}/postmortem/issue` | Open the postmortem draft as a GitHub issue (optional `repo`, `X-GitHub-Token` header) |
 | `PUT` | `/api/v1/rca/analyses/{id}/feedback` | Review an analysis (`verdict`: `CORRECT`, `PARTIAL` or `WRONG`, optional `note`) |
 | `DELETE` | `/api/v1/rca/analyses/{id}/feedback` | Remove an analysis's review |
 | `POST` | `/api/v1/rca/webhooks/github` | GitHub `workflow_run` webhook; failed runs start an analysis |
@@ -210,6 +211,15 @@ New analyses learn from reviewed ones. When an analysis from `/analyze`, chat or
 
 ```bash
 curl -s -OJ 'http://localhost:8080/api/v1/rca/analyses/<analysisId>/postmortem?download=true'
+```
+
+To track the action items where the team already works, open the draft as a GitHub issue. It is titled `Postmortem: <issue>` and the analysis keeps it, so asking again for the same repository returns the same issue instead of opening a second one. The issue goes to the analysis's repository unless you name another with `repo` (`owner/name` or a URL). With your own token in `X-GitHub-Token` it can go to any repository that token can write to; without one, the service's `GITHUB_TOKEN` is used, and then only for the analysis's repository or `GIT_REPO_URL`, so the API can't be used to open issues wherever that token reaches. The answer is `201` with the issue's `number` and `url`, or `200` with the earlier issue; GitHub's refusals (a bad token, no access, issues turned off) come back as `502` with the reason.
+
+```bash
+curl -s -X POST http://localhost:8080/api/v1/rca/analyses/<analysisId>/postmortem/issue \
+  -H "X-GitHub-Token: $MY_GITHUB_TOKEN" \
+  -H 'Content-Type: application/json' -d '{"repo":"acme/shop"}'
+# {"repo":"acme/shop","number":128,"url":"https://github.com/acme/shop/issues/128","createdAt":"…"}
 ```
 
 `GET /api/v1/rca/analyses/trends` adds up the last `days` days (1 to 90, default 14, today included), counted in the time zone `tz` (default UTC):

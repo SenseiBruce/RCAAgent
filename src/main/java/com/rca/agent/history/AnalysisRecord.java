@@ -14,6 +14,7 @@ import java.time.Instant;
  * @param branch the branch from the request, if any
  * @param result the full analysis result
  * @param feedback the latest review of this analysis, or {@code null} when nobody has reviewed it
+ * @param postmortemIssue the GitHub issue its postmortem draft was opened as, or {@code null}
  */
 public record AnalysisRecord(
     String id,
@@ -23,7 +24,21 @@ public record AnalysisRecord(
     String repoPath,
     String branch,
     RcaResponse result,
-    AnalysisFeedback feedback) {
+    AnalysisFeedback feedback,
+    PostmortemIssue postmortemIssue) {
+
+  /** Creates a record whose postmortem has not been opened as an issue. */
+  public AnalysisRecord(
+      String id,
+      String source,
+      Instant createdAt,
+      String issueDescription,
+      String repoPath,
+      String branch,
+      RcaResponse result,
+      AnalysisFeedback feedback) {
+    this(id, source, createdAt, issueDescription, repoPath, branch, result, feedback, null);
+  }
 
   /** Creates a record that has not been reviewed yet. */
   public AnalysisRecord(
@@ -45,6 +60,25 @@ public record AnalysisRecord(
    */
   public AnalysisRecord withFeedback(AnalysisFeedback newFeedback) {
     return new AnalysisRecord(
-        id, source, createdAt, issueDescription, repoPath, branch, result, newFeedback);
+        id,
+        source,
+        createdAt,
+        issueDescription,
+        repoPath,
+        branch,
+        result,
+        newFeedback,
+        postmortemIssue);
+  }
+
+  /**
+   * Returns a copy of this record with the given postmortem issue.
+   *
+   * @param issue the issue its postmortem was opened as
+   * @return a copy carrying {@code issue}
+   */
+  public AnalysisRecord withPostmortemIssue(PostmortemIssue issue) {
+    return new AnalysisRecord(
+        id, source, createdAt, issueDescription, repoPath, branch, result, feedback, issue);
   }
 }
