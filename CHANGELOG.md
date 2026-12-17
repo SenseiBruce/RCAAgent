@@ -13,6 +13,7 @@
 
 ### Added
 
+- PagerDuty v3 webhook (`/api/v1/rca/webhooks/pagerduty`, signed with `PAGERDUTY_WEBHOOK_SECRET`): each triggered or reopened incident starts an analysis of `PAGERDUTY_REPO_URL`, with the incident as a log line; repeats are skipped, the test ping answers 200, and a rotated secret's second signature is accepted
 - `suspectCommits` in each analysis: up to 3 commits from the time window that last changed the error lines or changed the files in the errors, with reasons; also in the prompt, the chat and postmortem drafts
 - Evaluation runs are kept (`RCA_EVAL_RESULTS_DIR` keeps them on disk) and compared with the previous run: cases that newly fail or pass and the biggest score drops; `GET /api/v1/rca/eval/runs` and `GET /api/v1/rca/eval/runs/{id}`
 - A GitHub Actions run link pasted into the chat is analyzed straight away, without a round trip through the model

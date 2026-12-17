@@ -105,6 +105,8 @@ See [`.env.example`](.env.example) for every environment variable. Common values
 | `SENTRY_WEBHOOK_SECRET` | Turns on the Sentry webhook; the Sentry integration's client secret | empty (off) |
 | `ALERTMANAGER_WEBHOOK_TOKEN` | Turns on the Prometheus Alertmanager webhook; the bearer token Alertmanager sends | empty (off) |
 | `ALERTMANAGER_REPO_URL` / `ALERTMANAGER_REPO_BRANCH` | Repository and branch to analyze for Alertmanager alerts | `GIT_REPO_URL`, default branch |
+| `PAGERDUTY_WEBHOOK_SECRET` | Turns on the PagerDuty webhook; the secret PagerDuty shows when you add the webhook subscription | empty (off) |
+| `PAGERDUTY_REPO_URL` / `PAGERDUTY_REPO_BRANCH` | Repository and branch to analyze for PagerDuty incidents | `GIT_REPO_URL`, default branch |
 | `RCA_ALERTS_DEDUP_WINDOW` | How long a repeat of the same alert is skipped after it starts an analysis (`0` turns this off) | `30m` |
 | `SENTRY_REPO_URL` / `SENTRY_REPO_BRANCH` | Repository and branch to analyze for Sentry alerts | `GIT_REPO_URL`, default branch |
 | `SLACK_WEBHOOK_URL` | Slack incoming webhook (https) that receives each alert's result | empty (off) |
@@ -132,6 +134,8 @@ Machine-readable schema: [docs/openapi.yaml](docs/openapi.yaml). Request bodies 
 | `DELETE` | `/api/v1/rca/analyses/{id}/feedback` | Remove an analysis's review |
 | `POST` | `/api/v1/rca/webhooks/github` | GitHub `workflow_run` webhook; failed runs start an analysis |
 | `POST` | `/api/v1/rca/webhooks/sentry` | Sentry alert-rule and new-issue webhook |
+| `POST` | `/api/v1/rca/webhooks/alertmanager` | Prometheus Alertmanager webhook; firing alert groups start an analysis |
+| `POST` | `/api/v1/rca/webhooks/pagerduty` | PagerDuty v3 webhook; triggered and reopened incidents start an analysis |
 | `GET` | `/api/v1/rca/eval/cases` | Evaluation cases (needs `RCA_EVAL_ENABLED=true`) |
 | `GET` | `/api/v1/rca/eval/runs` | Earlier evaluation runs, newest first, and what got worse in each |
 | `POST` | `/api/v1/rca/eval/runs` | Run the evaluation set and score each answer (optional `caseIds`) |
@@ -241,7 +245,9 @@ receivers:
             credentials: <ALERTMANAGER_WEBHOOK_TOKEN>
 ```
 
-Repeats are skipped: when the same alert started an analysis within `RCA_ALERTS_DEDUP_WINDOW` (default 30 minutes), the webhook answers `200` with `"status": "duplicate"` and nothing is analyzed. A GitHub alert repeats when the same workflow fails again on the same commit, such as a re-run; a new commit is a new alert. A Sentry alert repeats when it is for the same Sentry issue, whether it came from an alert rule or the issue webhook; one without an issue id is always analyzed. An Alertmanager group repeats when Alertmanager resends it with the same firing alerts. An analysis that fails doesn't count, so the next copy is tried again.
+- **PagerDuty:** in PagerDuty, add a generic webhook (v3) subscription for a service or account pointing at `/api/v1/rca/webhooks/pagerduty`, with the event types "incident.triggered" and "incident.reopened", and set `PAGERDUTY_WEBHOOK_SECRET` to the secret PagerDuty shows once it is created. Each triggered or reopened incident becomes one analysis of `PAGERDUTY_REPO_URL`: the incident is a log line with its number, priority, service and urgency, and commits from the 24 hours before it started are checked. Signatures are checked against every `v1=` value in `X-PagerDuty-Signature`, so rotating the secret doesn't drop deliveries, and PagerDuty's test ping answers `200`. Other events, such as acknowledged or resolved, are ignored.
+
+Repeats are skipped: when the same alert started an analysis within `RCA_ALERTS_DEDUP_WINDOW` (default 30 minutes), the webhook answers `200` with `"status": "duplicate"` and nothing is analyzed. A GitHub alert repeats when the same workflow fails again on the same commit, such as a re-run; a new commit is a new alert. A Sentry alert repeats when it is for the same Sentry issue, whether it came from an alert rule or the issue webhook; one without an issue id is always analyzed. An Alertmanager group repeats when Alertmanager resends it with the same firing alerts. A PagerDuty incident repeats when PagerDuty delivers the same event for it again; reopening it is a new alert. An analysis that fails doesn't count, so the next copy is tried again.
 
 `rca.alerts.received` (tags `source`, `outcome`) counts deliveries in `/actuator/prometheus`.
 

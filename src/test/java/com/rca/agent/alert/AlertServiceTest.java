@@ -32,6 +32,7 @@ class AlertServiceTest {
   private static final String GH_SECRET = "gh-secret";
   private static final String SENTRY_SECRET = "sentry-secret";
   private static final String AM_TOKEN = "am-token";
+  private static final String PD_SECRET = "pd-secret";
 
   private RcaProperties properties;
   private RcaService rcaService;
@@ -59,6 +60,7 @@ class AlertServiceTest {
     properties.getAlerts().getGithub().setSecret(GH_SECRET);
     properties.getAlerts().getSentry().setSecret(SENTRY_SECRET);
     properties.getAlerts().getAlertmanager().setToken(AM_TOKEN);
+    properties.getAlerts().getPagerduty().setSecret(PD_SECRET);
     rcaService = mock(RcaService.class);
     logFetcher = mock(GitHubActionsLogFetcher.class);
     slack = mock(SlackNotifier.class);
@@ -434,6 +436,86 @@ class AlertServiceTest {
     properties.getAlerts().getAlertmanager().setToken(" ");
     assertThat(service.handleAlertmanager("Bearer  ", bytes("{}")).status()).isEqualTo(404);
     assertThat(service.rejectOversizedAlertmanager().status()).isEqualTo(404);
+  }
+
+  private static String pdSig(byte[] body) {
+    return "v1=" + WebhookSignatures.hmacHex(PD_SECRET, body);
+  }
+
+  @Test
+  void pagerduty_triggeredIncident_isAnalyzedAgainstConfiguredRepo() {
+    properties.getAlerts().getPagerduty().setRepoUrl("https://github.com/acme/orders.git");
+    properties.getAlerts().getPagerduty().setBranch("prod");
+    byte[] body = bytes(PagerDutyParserTest.TRIGGERED);
+
+    WebhookResult answer = service.handlePagerDuty(pdSig(body), body);
+
+    assertThat(answer.status()).isEqualTo(202);
+    assertThat(answer.body()).containsEntry("source", "pagerduty");
+    verify(rcaService)
+        .analyze(
+            argThat(
+                (RcaRequest r) ->
+                    r.issueDescription().startsWith("PagerDuty incident triggered on Orders API")
+                        && r.logContent().contains("[PagerDuty #42 P1]")
+                        && r.repoPath().equals("https://github.com/acme/orders.git")
+                        && r.branch().equals("prod")),
+            eq("pagerduty"));
+    verifyNoInteractions(logFetcher);
+    verify(slack).notifyResult(any(AlertEvent.class), eq(result));
+    assertThat(count("pagerduty", "accepted")).isEqualTo(1);
+  }
+
+  @Test
+  void pagerduty_redeliveryIsSkippedAndRotatedSecretIsAccepted() {
+    properties.getGit().setRepoUrl("https://github.com/acme/default.git");
+    byte[] body = bytes(PagerDutyParserTest.TRIGGERED);
+    service.handlePagerDuty(pdSig(body), body);
+
+    String rotating = "v1=" + WebhookSignatures.hmacHex("old-secret", body) + ", " + pdSig(body);
+    WebhookResult repeat = service.handlePagerDuty(rotating, body);
+
+    assertThat(repeat.status()).isEqualTo(200);
+    assertThat(repeat.body()).containsEntry("status", "duplicate");
+    verify(rcaService, times(1))
+        .analyze(
+            argThat((RcaRequest r) -> "https://github.com/acme/default.git".equals(r.repoPath())),
+            eq("pagerduty"));
+  }
+
+  @Test
+  void pagerduty_pingBadSignatureOtherEventsAndMalformed() {
+    byte[] ping = bytes("{\"event\":{\"event_type\":\"pagey.ping\"}}");
+    WebhookResult pong = service.handlePagerDuty(pdSig(ping), ping);
+    assertThat(pong.status()).isEqualTo(200);
+    assertThat(pong.body()).containsEntry("status", "pong");
+
+    byte[] body = bytes(PagerDutyParserTest.TRIGGERED);
+    WebhookResult wrong = service.handlePagerDuty("v1=" + "0".repeat(64), body);
+    assertThat(wrong.status()).isEqualTo(401);
+    assertThat(wrong.body()).containsEntry("code", "BadSignature");
+    assertThat(service.handlePagerDuty(null, body).status()).isEqualTo(401);
+    String bare = WebhookSignatures.hmacHex(PD_SECRET, body);
+    assertThat(service.handlePagerDuty(bare, body).status()).isEqualTo(401);
+    assertThat(count("pagerduty", "bad_signature")).isEqualTo(3);
+
+    byte[] resolved =
+        bytes(PagerDutyParserTest.TRIGGERED.replace("incident.triggered", "incident.resolved"));
+    WebhookResult ignored = service.handlePagerDuty(pdSig(resolved), resolved);
+    assertThat(ignored.status()).isEqualTo(200);
+    assertThat(ignored.body()).containsEntry("status", "ignored");
+
+    byte[] bad = bytes("{oops");
+    assertThat(service.handlePagerDuty(pdSig(bad), bad).status()).isEqualTo(400);
+    verifyNoInteractions(rcaService);
+  }
+
+  @Test
+  void pagerduty_withoutSecretIsDisabledAndOversizedIsRejected() {
+    assertThat(service.rejectOversizedPagerDuty().status()).isEqualTo(413);
+    properties.getAlerts().getPagerduty().setSecret("");
+    assertThat(service.handlePagerDuty("v1=00", bytes("{}")).status()).isEqualTo(404);
+    assertThat(service.rejectOversizedPagerDuty().status()).isEqualTo(404);
   }
 
   /** A clock the tests can move forward. */

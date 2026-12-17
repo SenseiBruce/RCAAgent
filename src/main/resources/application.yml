@@ -54,6 +54,10 @@ rca:
       token: ${ALERTMANAGER_WEBHOOK_TOKEN:}
       repo-url: ${ALERTMANAGER_REPO_URL:}
       branch: ${ALERTMANAGER_REPO_BRANCH:}
+    pagerduty:
+      secret: ${PAGERDUTY_WEBHOOK_SECRET:}
+      repo-url: ${PAGERDUTY_REPO_URL:}
+      branch: ${PAGERDUTY_REPO_BRANCH:}
     slack:
       webhook-url: ${SLACK_WEBHOOK_URL:}
       public-url: ${RCA_PUBLIC_URL:}

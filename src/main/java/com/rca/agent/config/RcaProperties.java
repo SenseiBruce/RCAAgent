@@ -310,6 +310,7 @@ public class RcaProperties {
     private GitHubAlertProperties github = new GitHubAlertProperties();
     private SentryAlertProperties sentry = new SentryAlertProperties();
     private AlertmanagerProperties alertmanager = new AlertmanagerProperties();
+    private PagerDutyProperties pagerduty = new PagerDutyProperties();
     private SlackProperties slack = new SlackProperties();
 
     public int getWorkers() {
@@ -362,6 +363,14 @@ public class RcaProperties {
 
     public void setAlertmanager(AlertmanagerProperties alertmanager) {
       this.alertmanager = alertmanager;
+    }
+
+    public PagerDutyProperties getPagerduty() {
+      return pagerduty;
+    }
+
+    public void setPagerduty(PagerDutyProperties pagerduty) {
+      this.pagerduty = pagerduty;
     }
 
     public SlackProperties getSlack() {
@@ -463,6 +472,41 @@ public class RcaProperties {
     }
 
     /** Repository to analyze for Alertmanager alerts; falls back to {@code rca.git.repo-url}. */
+    public String getRepoUrl() {
+      return repoUrl;
+    }
+
+    public void setRepoUrl(String repoUrl) {
+      this.repoUrl = repoUrl;
+    }
+
+    public String getBranch() {
+      return branch;
+    }
+
+    public void setBranch(String branch) {
+      this.branch = branch;
+    }
+  }
+
+  /**
+   * PagerDuty v3 webhook settings. The webhook is off while {@code secret} is blank; it is the
+   * secret PagerDuty shows when the webhook subscription is created.
+   */
+  public static class PagerDutyProperties {
+    private String secret;
+    private String repoUrl;
+    private String branch;
+
+    public String getSecret() {
+      return secret;
+    }
+
+    public void setSecret(String secret) {
+      this.secret = secret;
+    }
+
+    /** Repository to analyze for PagerDuty incidents; falls back to {@code rca.git.repo-url}. */
     public String getRepoUrl() {
       return repoUrl;
     }

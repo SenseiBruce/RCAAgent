@@ -199,6 +199,41 @@ public class AlertService {
                     WebhookResult.ignored("Only firing alert groups start an analysis")));
   }
 
+  /**
+   * Handles a PagerDuty v3 webhook delivery.
+   *
+   * @param signature the {@code X-PagerDuty-Signature} header
+   * @param body the raw body
+   * @return the answer for PagerDuty
+   */
+  public WebhookResult handlePagerDuty(String signature, byte[] body) {
+    var pagerduty = properties.getAlerts().getPagerduty();
+    Optional<WebhookResult> rejected =
+        checkDelivery(PagerDutyParser.SOURCE, pagerduty.getSecret(), body);
+    if (rejected.isPresent()) return rejected.get();
+    if (!WebhookSignatures.verifyPagerDuty(pagerduty.getSecret(), body, signature)) {
+      return count(PagerDutyParser.SOURCE, "bad_signature", badSignature());
+    }
+    Optional<JsonNode> payload = readJson(body);
+    if (payload.isEmpty()) return count(PagerDutyParser.SOURCE, "bad_json", badJson());
+    if (PagerDutyParser.isPing(payload.get())) {
+      return count(
+          PagerDutyParser.SOURCE, "ping", new WebhookResult(200, Map.of("status", "pong")));
+    }
+    String repo = blankToNull(pagerduty.getRepoUrl());
+    if (repo == null) repo = blankToNull(properties.getGit().getRepoUrl());
+    String branch = blankToNull(pagerduty.getBranch());
+    return PagerDutyParser.parse(payload.get(), repo, branch)
+        .map(this::submit)
+        .orElseGet(
+            () ->
+                count(
+                    PagerDutyParser.SOURCE,
+                    "ignored",
+                    WebhookResult.ignored(
+                        "Only triggered and reopened incidents start an analysis")));
+  }
+
   /** Answers a GitHub delivery whose body was over {@link #MAX_BODY_BYTES} and not read. */
   public WebhookResult rejectOversizedGitHub() {
     return rejectOversized(
@@ -215,6 +250,12 @@ public class AlertService {
   public WebhookResult rejectOversizedAlertmanager() {
     return rejectOversized(
         AlertmanagerParser.SOURCE, properties.getAlerts().getAlertmanager().getToken());
+  }
+
+  /** Answers a PagerDuty delivery whose body was over {@link #MAX_BODY_BYTES} and not read. */
+  public WebhookResult rejectOversizedPagerDuty() {
+    return rejectOversized(
+        PagerDutyParser.SOURCE, properties.getAlerts().getPagerduty().getSecret());
   }
 
   private WebhookResult rejectOversized(String source, String secret) {
