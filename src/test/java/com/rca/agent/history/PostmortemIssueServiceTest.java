@@ -95,12 +95,32 @@ class PostmortemIssueServiceTest {
     assertThat(body.path("body").asText())
         .contains("HikariPool exhausted")
         .contains("Set a query timeout");
-    assertThat(history.find(id).orElseThrow().postmortemIssue()).isEqualTo(outcome.issue());
+    assertThat(history.find(id).orElseThrow().postmortemIssues()).containsExactly(outcome.issue());
 
     var again = service.open(id, "ACME/shop", "caller-token").orElseThrow();
     assertThat(again.created()).isFalse();
     assertThat(again.issue().number()).isEqualTo(12);
     assertThat(server.getRequestCount()).isEqualTo(1);
+  }
+
+  @Test
+  void eachRepositoryKeepsItsOwnIssue() throws Exception {
+    String id = save("NPE on login", "https://github.com/acme/shop");
+    server.enqueue(new MockResponse().setResponseCode(201).setBody(CREATED));
+    String other = "{\"number\":3,\"html_url\":\"https://github.com/acme/ops/issues/3\"}";
+    server.enqueue(new MockResponse().setResponseCode(201).setBody(other));
+
+    service.open(id, null, "t");
+    service.open(id, "acme/ops", "t");
+    var backToShop = service.open(id, "acme/shop", "t").orElseThrow();
+    var backToOps = service.open(id, "acme/ops", "t").orElseThrow();
+
+    assertThat(backToShop.created()).isFalse();
+    assertThat(backToShop.issue().number()).isEqualTo(12);
+    assertThat(backToOps.created()).isFalse();
+    assertThat(backToOps.issue().number()).isEqualTo(3);
+    assertThat(server.getRequestCount()).isEqualTo(2);
+    assertThat(history.find(id).orElseThrow().postmortemIssues()).hasSize(2);
   }
 
   @Test
@@ -153,7 +173,7 @@ class PostmortemIssueServiceTest {
               assertThat(e.reason()).isEqualTo(Reason.GITHUB_ERROR);
               assertThat(e.getMessage()).contains("Issues are turned off in acme/shop");
             });
-    assertThat(history.find(id).orElseThrow().postmortemIssue()).isNull();
+    assertThat(history.find(id).orElseThrow().postmortemIssues()).isEmpty();
   }
 
   @Test
@@ -170,7 +190,7 @@ class PostmortemIssueServiceTest {
     AnalysisHistoryService reloaded =
         new AnalysisHistoryService(properties.getHistory(), Clock.systemUTC());
 
-    assertThat(reloaded.find(id).orElseThrow().postmortemIssue().url())
+    assertThat(reloaded.find(id).orElseThrow().postmortemIssueIn("acme/shop").orElseThrow().url())
         .isEqualTo("https://github.com/acme/shop/issues/12");
   }
 

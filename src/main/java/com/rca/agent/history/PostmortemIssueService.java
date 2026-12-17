@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
@@ -29,8 +30,8 @@ import org.springframework.stereotype.Service;
  * <p>The caller's token ({@code X-GitHub-Token}) can open the issue in any repository it can write
  * to. Without one, the service's own {@code GITHUB_TOKEN} is used, but only for the analysis's
  * repository or {@code GIT_REPO_URL}, so the API can't be used to open issues anywhere that token
- * reaches. An analysis keeps the issue it was opened as: asking again for the same repository
- * returns that issue instead of opening a second one.
+ * reaches. An analysis keeps the issue it was opened as in each repository: asking again for the
+ * same repository returns that issue instead of opening a second one.
  */
 @Service
 public class PostmortemIssueService {
@@ -59,6 +60,7 @@ public class PostmortemIssueService {
   private final HttpClient http;
   private final Clock clock;
   private final ObjectMapper mapper = new ObjectMapper();
+  private final Map<String, Object> locks = new ConcurrentHashMap<>();
 
   @Autowired
   public PostmortemIssueService(AnalysisHistoryService history, RcaProperties properties) {
@@ -103,16 +105,18 @@ public class PostmortemIssueService {
     }
     String repo = resolveRepo(record, requestedRepo, ownToken);
 
-    PostmortemIssue existing = record.postmortemIssue();
-    if (existing != null && existing.repo().equalsIgnoreCase(repo)) {
-      return Optional.of(new Outcome(existing, false));
-    }
+    // One request at a time per analysis, so two quick clicks can't open two issues.
+    synchronized (locks.computeIfAbsent(id, key -> new Object())) {
+      Optional<PostmortemIssue> existing =
+          history.find(id).flatMap(current -> current.postmortemIssueIn(repo));
+      if (existing.isPresent()) return Optional.of(new Outcome(existing.get(), false));
 
-    List<SimilarAnalysis> similar = history.similarTo(id, SIMILAR).orElse(List.of());
-    PostmortemIssue issue =
-        create(repo, token, title(record), body(PostmortemRenderer.render(record, similar)));
-    history.recordPostmortemIssue(id, issue);
-    return Optional.of(new Outcome(issue, true));
+      List<SimilarAnalysis> similar = history.similarTo(id, SIMILAR).orElse(List.of());
+      PostmortemIssue issue =
+          create(repo, token, title(record), body(PostmortemRenderer.render(record, similar)));
+      history.recordPostmortemIssue(id, issue);
+      return Optional.of(new Outcome(issue, true));
+    }
   }
 
   private String resolveRepo(AnalysisRecord record, String requestedRepo, boolean ownToken) {

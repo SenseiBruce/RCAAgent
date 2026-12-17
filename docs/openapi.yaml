@@ -214,8 +214,8 @@ paths:
         Opens the draft (cut to 60000 characters if longer) as an issue titled "Postmortem: <issue>".
         With X-GitHub-Token the issue can go to any repository that token can write to; without it,
         GITHUB_TOKEN is used and only the analysis's repository or GIT_REPO_URL is allowed. The issue
-        is saved with the analysis, and asking again for the same repository returns it instead of
-        opening another.
+        is saved with the analysis (one per repository), and asking again for the same repository
+        returns it instead of opening another.
       parameters:
         - in: path
           name: id
@@ -658,10 +658,11 @@ components:
           allOf:
             - $ref: "#/components/schemas/AnalysisFeedback"
           nullable: true
-        postmortemIssue:
-          allOf:
-            - $ref: "#/components/schemas/PostmortemIssue"
-          nullable: true
+        postmortemIssues:
+          type: array
+          description: GitHub issues its postmortem draft was opened as, one per repository
+          items:
+            $ref: "#/components/schemas/PostmortemIssue"
     PostmortemIssue:
       type: object
       properties:
