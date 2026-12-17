@@ -104,6 +104,14 @@ class GenericAlertParserTest {
   }
 
   @Test
+  void logArray_keepsTextLinesOnly() throws Exception {
+    String body = "{\"title\":\"t\",\"logs\":[\"a\\nb\", 5, {\"x\":1}, \"  \", null, \"c\"]}";
+    AlertEvent event = GenericAlertParser.parse(json(body), null, null).orElseThrow();
+
+    assertThat(event.logContent()).isEqualTo("a\nb\n5\nc");
+  }
+
+  @Test
   void missingTitle_orTitleThatIsNotText_isRejected() throws Exception {
     assertThat(GenericAlertParser.parse(json("{}"), null, null)).isEmpty();
     assertThat(GenericAlertParser.parse(json("{\"title\":\"  \"}"), null, null)).isEmpty();

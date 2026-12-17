@@ -6,10 +6,13 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
+import java.util.stream.StreamSupport;
 
 /**
  * Turns a plain JSON alert into an {@link AlertEvent}, for monitoring tools that have no webhook of
@@ -95,28 +98,40 @@ public final class GenericAlertParser {
     return line.toString();
   }
 
-  /** The alert's own log lines, capped in count and size. */
+  /**
+   * The alert's own log lines, capped in count and size. Lines are read one at a time, so a body
+   * with millions of short lines isn't split into millions of strings first.
+   */
   private static String logs(JsonNode node) {
-    List<String> lines = new ArrayList<>();
+    Stream<String> lines;
     if (node.isArray()) {
-      for (JsonNode line : node) {
-        if (line.isValueNode()) lines.addAll(List.of(line.asText("").split("\\R")));
-      }
+      lines =
+          StreamSupport.stream(node.spliterator(), false)
+              .filter(JsonNode::isValueNode)
+              .flatMap(line -> line.asText("").lines());
     } else if (node.isValueNode() && !node.isNull()) {
-      lines.addAll(List.of(node.asText("").split("\\R")));
+      lines = node.asText("").lines();
+    } else {
+      return "";
     }
-    lines.removeIf(String::isBlank);
     StringBuilder text = new StringBuilder();
     int kept = 0;
-    for (String line : lines) {
-      if (kept == MAX_LOG_LINES || text.length() + line.length() + 1 > MAX_LOG_CHARS) break;
-      if (kept > 0) text.append('\n');
-      text.append(line);
-      kept++;
+    long more = 0;
+    Iterator<String> it = lines.filter(line -> !line.isBlank()).iterator();
+    while (it.hasNext()) {
+      String line = it.next();
+      boolean fits = text.length() + line.length() + 1 <= MAX_LOG_CHARS;
+      if (more == 0 && kept < MAX_LOG_LINES && fits) {
+        if (kept > 0) text.append('\n');
+        text.append(line);
+        kept++;
+      } else {
+        more++;
+      }
     }
-    if (kept < lines.size()) {
+    if (more > 0) {
       text.append('\n').append(Instant.now()).append(" WARN ");
-      text.append(lines.size() - kept).append(" more log lines not shown");
+      text.append(more).append(" more log lines not shown");
     }
     return text.toString();
   }
