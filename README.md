@@ -100,6 +100,7 @@ See [`.env.example`](.env.example) for every environment variable. Common values
 | `RCA_HISTORY_ENABLED` | Save each analysis so it can be listed and reopened | `true` |
 | `RCA_HISTORY_DIR` | Directory for saved analyses (one JSON file each); blank keeps them in memory only | empty |
 | `RCA_HISTORY_MAX_ENTRIES` | Oldest analyses are dropped past this count | `500` |
+| `RCA_HISTORY_MAX_AGE` | Analyses older than this are deleted, such as `90d` (`0` keeps them until the count limit) | `0` |
 | `RCA_PAST_INCIDENTS_IN_PROMPT` | Add reviewed past analyses that look like a new issue to its prompt | `true` |
 | `GITHUB_WEBHOOK_SECRET` | Turns on the GitHub Actions webhook; must match the secret set on the GitHub webhook | empty (off) |
 | `SENTRY_WEBHOOK_SECRET` | Turns on the Sentry webhook; the Sentry integration's client secret | empty (off) |
@@ -126,6 +127,7 @@ Machine-readable schema: [docs/openapi.yaml](docs/openapi.yaml). Request bodies 
 | `GET` | `/api/v1/rca/analyses/stats` | How many analyses were reviewed and how many were right |
 | `GET` | `/api/v1/rca/analyses/trends` | Incidents per day, severity and source, files that keep coming up, and incidents that keep coming back (`days`, default 14; `tz`, default UTC) |
 | `GET` | `/api/v1/rca/analyses/{id}` | One saved analysis in full |
+| `DELETE` | `/api/v1/rca/analyses/{id}` | Delete a saved analysis (and its file) |
 | `GET` | `/api/v1/rca/analyses/{id}/similar` | Saved analyses that read like this one (`limit`, default 5) |
 | `GET` | `/api/v1/rca/analyses/{id}/postmortem` | A Markdown postmortem draft (`download=true` to save it as a file) |
 | `PUT` | `/api/v1/rca/analyses/{id}/feedback` | Review an analysis (`verdict`: `CORRECT`, `PARTIAL` or `WRONG`, optional `note`) |
@@ -175,6 +177,8 @@ Every analysis from `/analyze` and from chat is saved, and the response carries 
 curl -s 'http://localhost:8080/api/v1/rca/analyses?q=login&severity=HIGH&limit=10'
 curl -s http://localhost:8080/api/v1/rca/analyses/<analysisId>
 ```
+
+To keep history from growing forever, set `RCA_HISTORY_MAX_AGE` (for example `90d` or `720h`): analyses older than that are deleted on startup, when a new one is saved, and once an hour, files included. `RCA_HISTORY_MAX_ENTRIES` still applies on top. To delete one analysis now, for example one whose issue description holds something that shouldn't be kept, call `DELETE /api/v1/rca/analyses/<analysisId>` (`204`, or `404` for an unknown id).
 
 ### Reviewing analyses
 

@@ -30,6 +30,7 @@ import org.springframework.web.bind.annotation.RestController;
  *   <li>{@code GET /api/v1/rca/analyses/trends} — incidents per day and severity, files that keep
  *       coming up, and incidents that keep coming back, with optional {@code days} and {@code tz}
  *   <li>{@code GET /api/v1/rca/analyses/{id}} — one saved analysis in full
+ *   <li>{@code DELETE /api/v1/rca/analyses/{id}} — delete a saved analysis
  *   <li>{@code GET /api/v1/rca/analyses/{id}/similar} — saved analyses that read like it
  *   <li>{@code GET /api/v1/rca/analyses/{id}/postmortem} — a Markdown postmortem draft
  *   <li>{@code PUT /api/v1/rca/analyses/{id}/feedback} — review an analysis
@@ -108,6 +109,18 @@ public class HistoryController {
   @GetMapping("/{id}")
   public ResponseEntity<AnalysisRecord> get(@PathVariable String id) {
     return ResponseEntity.ok(history.find(id).orElseThrow(() -> new AnalysisNotFoundException(id)));
+  }
+
+  /**
+   * Deletes a saved analysis, for example one that holds something that shouldn't be kept.
+   *
+   * @param id the analysis id
+   * @return 204 once it is deleted
+   */
+  @DeleteMapping("/{id}")
+  public ResponseEntity<Void> delete(@PathVariable String id) {
+    if (!history.remove(id)) throw new AnalysisNotFoundException(id);
+    return ResponseEntity.noContent().build();
   }
 
   /**

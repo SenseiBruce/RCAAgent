@@ -155,6 +155,19 @@ paths:
                 $ref: "#/components/schemas/AnalysisRecord"
         "404":
           description: Unknown id
+    delete:
+      summary: Delete a saved analysis, and its file when history is kept on disk
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Deleted
+        "404":
+          description: Unknown id
   /api/v1/rca/analyses/{id}/similar:
     get:
       summary: Saved analyses that read like this one, most similar first

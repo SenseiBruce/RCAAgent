@@ -255,6 +255,20 @@ class HistoryControllerTest {
   }
 
   @Test
+  void deleteAnalysis_returns204() throws Exception {
+    when(history.remove("id-1")).thenReturn(true);
+
+    mockMvc.perform(delete("/api/v1/rca/analyses/id-1")).andExpect(status().isNoContent());
+  }
+
+  @Test
+  void deleteAnalysis_unknownId_returns404() throws Exception {
+    when(history.remove("missing")).thenReturn(false);
+
+    mockMvc.perform(delete("/api/v1/rca/analyses/missing")).andExpect(status().isNotFound());
+  }
+
+  @Test
   void similar_returnsMatchesWithScores() throws Exception {
     when(history.similarTo("id-1", 3))
         .thenReturn(

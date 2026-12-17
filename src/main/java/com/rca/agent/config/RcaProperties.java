@@ -265,6 +265,7 @@ public class RcaProperties {
     private boolean enabled = true;
     private String dir;
     private int maxEntries = 500;
+    private Duration maxAge = Duration.ZERO;
     private boolean pastIncidentsInPrompt = true;
 
     public boolean isEnabled() {
@@ -290,6 +291,15 @@ public class RcaProperties {
 
     public void setMaxEntries(int maxEntries) {
       this.maxEntries = maxEntries;
+    }
+
+    /** How long an analysis is kept; zero or negative keeps analyses until the count limit. */
+    public Duration getMaxAge() {
+      return maxAge;
+    }
+
+    public void setMaxAge(Duration maxAge) {
+      this.maxAge = maxAge;
     }
 
     /** Whether reviewed past analyses that look similar are added to new analyses' prompts. */
