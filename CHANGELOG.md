@@ -13,6 +13,7 @@
 
 ### Added
 
+- Weekly incident digest to Slack on `SLACK_DIGEST_CRON` (counts by severity and source, incidents that keep coming back, files that keep coming up); preview it at `GET /api/v1/rca/analyses/digest`
 - `suspectCommits` in each analysis: up to 3 commits from the time window that last changed the error lines or changed the files in the errors, with reasons; also in the prompt, the chat and postmortem drafts
 - Evaluation runs are kept (`RCA_EVAL_RESULTS_DIR` keeps them on disk) and compared with the previous run: cases that newly fail or pass and the biggest score drops; `GET /api/v1/rca/eval/runs` and `GET /api/v1/rca/eval/runs/{id}`
 - A GitHub Actions run link pasted into the chat is analyzed straight away, without a round trip through the model
