@@ -312,6 +312,7 @@ public class RcaProperties {
     private AlertmanagerProperties alertmanager = new AlertmanagerProperties();
     private PagerDutyProperties pagerduty = new PagerDutyProperties();
     private GenericAlertProperties generic = new GenericAlertProperties();
+    private OpsgenieProperties opsgenie = new OpsgenieProperties();
     private SlackProperties slack = new SlackProperties();
 
     public int getWorkers() {
@@ -380,6 +381,14 @@ public class RcaProperties {
 
     public void setGeneric(GenericAlertProperties generic) {
       this.generic = generic;
+    }
+
+    public OpsgenieProperties getOpsgenie() {
+      return opsgenie;
+    }
+
+    public void setOpsgenie(OpsgenieProperties opsgenie) {
+      this.opsgenie = opsgenie;
     }
 
     public SlackProperties getSlack() {
@@ -551,6 +560,41 @@ public class RcaProperties {
     }
 
     /** Repository to analyze when an alert names none; falls back to {@code rca.git.repo-url}. */
+    public String getRepoUrl() {
+      return repoUrl;
+    }
+
+    public void setRepoUrl(String repoUrl) {
+      this.repoUrl = repoUrl;
+    }
+
+    public String getBranch() {
+      return branch;
+    }
+
+    public void setBranch(String branch) {
+      this.branch = branch;
+    }
+  }
+
+  /**
+   * Opsgenie webhook integration settings. The webhook is off while {@code token} is blank; add it
+   * to the integration as the custom header {@code Authorization: Bearer <token>}.
+   */
+  public static class OpsgenieProperties {
+    private String token;
+    private String repoUrl;
+    private String branch;
+
+    public String getToken() {
+      return token;
+    }
+
+    public void setToken(String token) {
+      this.token = token;
+    }
+
+    /** Repository to analyze for Opsgenie alerts; falls back to {@code rca.git.repo-url}. */
     public String getRepoUrl() {
       return repoUrl;
     }

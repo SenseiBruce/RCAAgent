@@ -82,6 +82,22 @@ class AlertWebhookControllerTest {
   }
 
   @Test
+  void opsgenie_passesAuthorizationAndBody() throws Exception {
+    when(alertService.handleOpsgenie(
+            eq("Bearer t"), argThat(b -> "{\"action\":\"Create\"}".equals(new String(b, UTF_8)))))
+        .thenReturn(new WebhookResult(202, Map.of("status", "accepted", "source", "opsgenie")));
+
+    mockMvc
+        .perform(
+            post("/api/v1/rca/webhooks/opsgenie")
+                .header("Authorization", "Bearer t")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"action\":\"Create\"}"))
+        .andExpect(status().isAccepted())
+        .andExpect(jsonPath("$.source").value("opsgenie"));
+  }
+
+  @Test
   void pagerduty_passesSignatureAndBody() throws Exception {
     when(alertService.handlePagerDuty(
             eq("v1=abc"), argThat(b -> "{\"event\":{}}".equals(new String(b, UTF_8)))))
