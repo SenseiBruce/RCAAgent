@@ -20,8 +20,8 @@ import org.springframework.web.bind.annotation.RestController;
  *       {@code SENTRY_WEBHOOK_SECRET}.
  *   <li>{@code POST /api/v1/rca/webhooks/alertmanager} — Prometheus Alertmanager; firing alert
  *       groups are analyzed. Authorized with the bearer token {@code ALERTMANAGER_WEBHOOK_TOKEN}.
- *   <li>{@code POST /api/v1/rca/webhooks/pagerduty} — PagerDuty v3 webhooks; triggered and
- *       reopened incidents are analyzed. Signed with {@code PAGERDUTY_WEBHOOK_SECRET}.
+ *   <li>{@code POST /api/v1/rca/webhooks/pagerduty} — PagerDuty v3 webhooks; triggered and reopened
+ *       incidents are analyzed. Signed with {@code PAGERDUTY_WEBHOOK_SECRET}.
  * </ul>
  *
  * <p>Each answers 202 once the analysis is queued; the result is saved to history and posted to
