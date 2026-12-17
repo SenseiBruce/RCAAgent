@@ -234,6 +234,39 @@ public class AlertService {
                         "Only triggered and reopened incidents start an analysis")));
   }
 
+  /**
+   * Handles a generic JSON alert. The sender proves it knows the secret either by signing the body
+   * ({@code X-RCA-Signature: sha256=<hex>}) or by sending it as a bearer token.
+   *
+   * @param signature the {@code X-RCA-Signature} header
+   * @param authorization the {@code Authorization} header
+   * @param body the raw body
+   * @return the answer for the sender
+   */
+  public WebhookResult handleGeneric(String signature, String authorization, byte[] body) {
+    var generic = properties.getAlerts().getGeneric();
+    Optional<WebhookResult> rejected =
+        checkDelivery(GenericAlertParser.SOURCE, generic.getSecret(), body);
+    if (rejected.isPresent()) return rejected.get();
+    boolean signed = WebhookSignatures.verifyGitHub(generic.getSecret(), body, signature);
+    if (!signed && !WebhookSignatures.verifyBearer(generic.getSecret(), authorization)) {
+      return count(GenericAlertParser.SOURCE, "bad_signature", badSignature());
+    }
+    Optional<JsonNode> payload = readJson(body);
+    if (payload.isEmpty()) return count(GenericAlertParser.SOURCE, "bad_json", badJson());
+    String repo = blankToNull(generic.getRepoUrl());
+    if (repo == null) repo = blankToNull(properties.getGit().getRepoUrl());
+    String branch = blankToNull(generic.getBranch());
+    return GenericAlertParser.parse(payload.get(), repo, branch)
+        .map(this::submit)
+        .orElseGet(
+            () ->
+                count(
+                    GenericAlertParser.SOURCE,
+                    "bad_request",
+                    WebhookResult.error(400, "MissingTitle", "The alert needs a title")));
+  }
+
   /** Answers a GitHub delivery whose body was over {@link #MAX_BODY_BYTES} and not read. */
   public WebhookResult rejectOversizedGitHub() {
     return rejectOversized(
@@ -256,6 +289,12 @@ public class AlertService {
   public WebhookResult rejectOversizedPagerDuty() {
     return rejectOversized(
         PagerDutyParser.SOURCE, properties.getAlerts().getPagerduty().getSecret());
+  }
+
+  /** Answers a generic delivery whose body was over {@link #MAX_BODY_BYTES} and not read. */
+  public WebhookResult rejectOversizedGeneric() {
+    return rejectOversized(
+        GenericAlertParser.SOURCE, properties.getAlerts().getGeneric().getSecret());
   }
 
   private WebhookResult rejectOversized(String source, String secret) {

@@ -311,6 +311,7 @@ public class RcaProperties {
     private SentryAlertProperties sentry = new SentryAlertProperties();
     private AlertmanagerProperties alertmanager = new AlertmanagerProperties();
     private PagerDutyProperties pagerduty = new PagerDutyProperties();
+    private GenericAlertProperties generic = new GenericAlertProperties();
     private SlackProperties slack = new SlackProperties();
 
     public int getWorkers() {
@@ -371,6 +372,14 @@ public class RcaProperties {
 
     public void setPagerduty(PagerDutyProperties pagerduty) {
       this.pagerduty = pagerduty;
+    }
+
+    public GenericAlertProperties getGeneric() {
+      return generic;
+    }
+
+    public void setGeneric(GenericAlertProperties generic) {
+      this.generic = generic;
     }
 
     public SlackProperties getSlack() {
@@ -507,6 +516,41 @@ public class RcaProperties {
     }
 
     /** Repository to analyze for PagerDuty incidents; falls back to {@code rca.git.repo-url}. */
+    public String getRepoUrl() {
+      return repoUrl;
+    }
+
+    public void setRepoUrl(String repoUrl) {
+      this.repoUrl = repoUrl;
+    }
+
+    public String getBranch() {
+      return branch;
+    }
+
+    public void setBranch(String branch) {
+      this.branch = branch;
+    }
+  }
+
+  /**
+   * Generic JSON alert webhook settings. The webhook is off while {@code secret} is blank; senders
+   * sign the body with it or send it as a bearer token.
+   */
+  public static class GenericAlertProperties {
+    private String secret;
+    private String repoUrl;
+    private String branch;
+
+    public String getSecret() {
+      return secret;
+    }
+
+    public void setSecret(String secret) {
+      this.secret = secret;
+    }
+
+    /** Repository to analyze when an alert names none; falls back to {@code rca.git.repo-url}. */
     public String getRepoUrl() {
       return repoUrl;
     }
