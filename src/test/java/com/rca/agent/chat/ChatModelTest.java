@@ -2,7 +2,10 @@ package com.rca.agent.chat;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.rca.agent.model.RcaResponse;
+import com.rca.agent.model.RcaResponse.SuspectCommit;
 import java.time.Instant;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class ChatModelTest {
@@ -42,6 +45,33 @@ class ChatModelTest {
     assertThat(resp.sessionId()).isEqualTo("session-2");
     assertThat(resp.action()).isEqualTo("rca_complete");
     assertThat(resp.rca()).isNull();
+  }
+
+  @Test
+  void rcaCard_carriesSuspectCommitsWithTheirReasons() {
+    Instant now = Instant.parse("2026-12-13T09:00:00Z");
+    SuspectCommit suspect =
+        new SuspectCommit(
+            "abcd1234",
+            "Dana",
+            "Refactor login",
+            now,
+            List.of("last changed the lines around UserService.java:42"));
+    RcaResponse response =
+        new RcaResponse("Null user", "HIGH", List.of(), List.of(), List.of(), List.of(), now)
+            .withSuspectCommits(List.of(suspect));
+
+    ChatResponse.RcaCard card = ChatResponse.RcaCard.from(response);
+
+    assertThat(card.suspects()).hasSize(1);
+    ChatResponse.RcaCard.SuspectRef ref = card.suspects().get(0);
+    assertThat(ref.commitId()).isEqualTo("abcd1234");
+    assertThat(ref.author()).isEqualTo("Dana");
+    assertThat(ref.message()).isEqualTo("Refactor login");
+    assertThat(ref.reasons()).containsExactly("last changed the lines around UserService.java:42");
+
+    RcaResponse none = new RcaResponse("x", "LOW", List.of(), List.of(), List.of(), List.of(), now);
+    assertThat(ChatResponse.RcaCard.from(none).suspects()).isEmpty();
   }
 
   @Test

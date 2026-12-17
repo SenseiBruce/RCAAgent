@@ -13,6 +13,7 @@
 
 ### Added
 
+- Web app: suspect commits, with why each is a suspect, under "Suspect changes" in the chat's result card (and its Markdown copy) and in Past analyses; the chat API's `rca` card carries them as `suspects` (bundled frontend not rebuilt yet)
 - `suspectCommits` in each analysis: up to 3 commits from the time window that last changed the error lines or changed the files in the errors, with reasons; also in the prompt, the chat and postmortem drafts
 - Evaluation runs are kept (`RCA_EVAL_RESULTS_DIR` keeps them on disk) and compared with the previous run: cases that newly fail or pass and the biggest score drops; `GET /api/v1/rca/eval/runs` and `GET /api/v1/rca/eval/runs/{id}`
 - A GitHub Actions run link pasted into the chat is analyzed straight away, without a round trip through the model
