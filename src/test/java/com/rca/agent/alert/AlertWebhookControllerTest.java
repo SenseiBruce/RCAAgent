@@ -98,6 +98,25 @@ class AlertWebhookControllerTest {
   }
 
   @Test
+  void generic_passesBothAuthHeadersAndBody() throws Exception {
+    when(alertService.handleGeneric(
+            eq("sha256=ab"),
+            eq("Bearer s"),
+            argThat(b -> "{\"title\":\"t\"}".equals(new String(b, UTF_8)))))
+        .thenReturn(new WebhookResult(202, Map.of("status", "accepted", "source", "generic")));
+
+    mockMvc
+        .perform(
+            post("/api/v1/rca/webhooks/generic")
+                .header("X-RCA-Signature", "sha256=ab")
+                .header("Authorization", "Bearer s")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"title\":\"t\"}"))
+        .andExpect(status().isAccepted())
+        .andExpect(jsonPath("$.source").value("generic"));
+  }
+
+  @Test
   void missingHeadersAndBody_stillReachService() throws Exception {
     when(alertService.handleGitHub(isNull(), isNull(), argThat(b -> b != null && b.length == 0)))
         .thenReturn(new WebhookResult(404, Map.of("code", "WebhookDisabled", "error", "off")));

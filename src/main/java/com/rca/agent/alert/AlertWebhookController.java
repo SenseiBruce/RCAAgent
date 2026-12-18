@@ -22,6 +22,8 @@ import org.springframework.web.bind.annotation.RestController;
  *       groups are analyzed. Authorized with the bearer token {@code ALERTMANAGER_WEBHOOK_TOKEN}.
  *   <li>{@code POST /api/v1/rca/webhooks/pagerduty} — PagerDuty v3 webhooks; triggered and reopened
  *       incidents are analyzed. Signed with {@code PAGERDUTY_WEBHOOK_SECRET}.
+ *   <li>{@code POST /api/v1/rca/webhooks/generic} — a plain JSON alert from any tool that can send
+ *       one. Signed with, or authorized by the bearer token, {@code GENERIC_WEBHOOK_SECRET}.
  * </ul>
  *
  * <p>Each answers 202 once the analysis is queued; the result is saved to history and posted to
@@ -77,6 +79,17 @@ public class AlertWebhookController {
     byte[] body = readBounded(request);
     if (body == null) return toResponse(alertService.rejectOversizedPagerDuty());
     return toResponse(alertService.handlePagerDuty(signature, body));
+  }
+
+  @PostMapping("/generic")
+  public ResponseEntity<Map<String, String>> generic(
+      @RequestHeader(value = "X-RCA-Signature", required = false) String signature,
+      @RequestHeader(value = "Authorization", required = false) String authorization,
+      HttpServletRequest request)
+      throws IOException {
+    byte[] body = readBounded(request);
+    if (body == null) return toResponse(alertService.rejectOversizedGeneric());
+    return toResponse(alertService.handleGeneric(signature, authorization, body));
   }
 
   /**

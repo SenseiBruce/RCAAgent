@@ -33,6 +33,7 @@ class AlertServiceTest {
   private static final String SENTRY_SECRET = "sentry-secret";
   private static final String AM_TOKEN = "am-token";
   private static final String PD_SECRET = "pd-secret";
+  private static final String GENERIC_SECRET = "generic-secret";
 
   private RcaProperties properties;
   private RcaService rcaService;
@@ -61,6 +62,7 @@ class AlertServiceTest {
     properties.getAlerts().getSentry().setSecret(SENTRY_SECRET);
     properties.getAlerts().getAlertmanager().setToken(AM_TOKEN);
     properties.getAlerts().getPagerduty().setSecret(PD_SECRET);
+    properties.getAlerts().getGeneric().setSecret(GENERIC_SECRET);
     rcaService = mock(RcaService.class);
     logFetcher = mock(GitHubActionsLogFetcher.class);
     slack = mock(SlackNotifier.class);
@@ -516,6 +518,76 @@ class AlertServiceTest {
     properties.getAlerts().getPagerduty().setSecret("");
     assertThat(service.handlePagerDuty("v1=00", bytes("{}")).status()).isEqualTo(404);
     assertThat(service.rejectOversizedPagerDuty().status()).isEqualTo(404);
+  }
+
+  @Test
+  void generic_signedAlert_isAnalyzedWithItsOwnRepo() {
+    properties.getAlerts().getGeneric().setRepoUrl("https://github.com/acme/default.git");
+    byte[] body = bytes(GenericAlertParserTest.FULL);
+    String signature = "sha256=" + WebhookSignatures.hmacHex(GENERIC_SECRET, body);
+
+    WebhookResult answer = service.handleGeneric(signature, null, body);
+
+    assertThat(answer.status()).isEqualTo(202);
+    assertThat(answer.body()).containsEntry("source", "generic");
+    verify(rcaService)
+        .analyze(
+            argThat(
+                (RcaRequest r) ->
+                    r.issueDescription().startsWith("Alert 'Checkout p99 latency above 2s'")
+                        && r.logContent().contains("HikariPool-1")
+                        && r.repoPath().equals("https://github.com/acme/checkout.git")
+                        && r.branch().equals("release")),
+            eq("generic"));
+    verify(slack).notifyResult(any(AlertEvent.class), eq(result));
+    assertThat(count("generic", "accepted")).isEqualTo(1);
+  }
+
+  @Test
+  void generic_bearerTokenWorksAndRepeatsAreSkipped() {
+    properties.getAlerts().getGeneric().setRepoUrl("https://github.com/acme/default.git");
+    properties.getAlerts().getGeneric().setBranch("prod");
+    byte[] body = bytes("{\"id\":\"a-1\",\"title\":\"Disk full\"}");
+
+    assertThat(service.handleGeneric(null, "Bearer " + GENERIC_SECRET, body).status())
+        .isEqualTo(202);
+    WebhookResult repeat = service.handleGeneric(null, "Bearer " + GENERIC_SECRET, body);
+
+    assertThat(repeat.body()).containsEntry("status", "duplicate");
+    verify(rcaService, times(1))
+        .analyze(
+            argThat(
+                (RcaRequest r) ->
+                    "https://github.com/acme/default.git".equals(r.repoPath())
+                        && "prod".equals(r.branch())),
+            eq("generic"));
+  }
+
+  @Test
+  void generic_badAuthMissingTitleAndMalformed() {
+    byte[] body = bytes(GenericAlertParserTest.FULL);
+    assertThat(service.handleGeneric("sha256=00", null, body).status()).isEqualTo(401);
+    assertThat(service.handleGeneric(null, "Bearer nope", body).status()).isEqualTo(401);
+    assertThat(service.handleGeneric(null, null, body).status()).isEqualTo(401);
+    assertThat(count("generic", "bad_signature")).isEqualTo(3);
+
+    byte[] noTitle = bytes("{\"description\":\"x\"}");
+    WebhookResult missing = service.handleGeneric(null, "Bearer " + GENERIC_SECRET, noTitle);
+    assertThat(missing.status()).isEqualTo(400);
+    assertThat(missing.body()).containsEntry("code", "MissingTitle");
+
+    byte[] bad = bytes("[1,2]");
+    assertThat(service.handleGeneric(null, "Bearer " + GENERIC_SECRET, bad).status())
+        .isEqualTo(400);
+    verifyNoInteractions(rcaService);
+  }
+
+  @Test
+  void generic_withoutSecretIsDisabledAndOversizedIsRejected() {
+    assertThat(service.rejectOversizedGeneric().status()).isEqualTo(413);
+    properties.getAlerts().getGeneric().setSecret(null);
+    assertThat(service.handleGeneric(null, "Bearer ", bytes("{}")).status()).isEqualTo(404);
+    assertThat(service.rejectOversizedGeneric().status()).isEqualTo(404);
   }
 
   /** A clock the tests can move forward. */
