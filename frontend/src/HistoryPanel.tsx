@@ -43,6 +43,7 @@ interface SavedResult {
   evidenceFromLogs: string[]
   codeSnippets: { filePath: string; lineNumber: number; snippet: string }[]
   relatedCommits: { commitId: string; author: string; message: string }[]
+  suspectCommits: { commitId: string; author: string; message: string; reasons: string[] }[]
   recommendations: string[]
 }
 
@@ -334,6 +335,21 @@ export default function HistoryPanel({ onClose }: { onClose: () => void }) {
                   </pre>
                 </div>
               ))}
+            </div>
+          )}
+          {selected.result.suspectCommits?.length > 0 && (
+            <div className="rca-section">
+              <h4>Suspect changes</h4>
+              <ul>
+                {selected.result.suspectCommits.map((c, idx) => (
+                  <li key={idx}>
+                    <code>{c.commitId}</code> {maskSecrets(c.message)} ({c.author})
+                    {c.reasons?.length > 0 && (
+                      <div className="history-meta">{c.reasons.join('; ')}</div>
+                    )}
+                  </li>
+                ))}
+              </ul>
             </div>
           )}
           {selected.result.relatedCommits?.length > 0 && (

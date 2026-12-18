@@ -13,6 +13,7 @@ interface RcaCardData {
   snippets: { filePath: string; lineNumber: number; snippet: string }[]
   recommendations: string[]
   commits: { commitId: string; author: string; message: string }[]
+  suspects: { commitId: string; author: string; message: string; reasons: string[] }[]
 }
 
 interface Message {
@@ -74,6 +75,14 @@ function rcaToMarkdown(rca: RcaCardData): string {
     for (const s of rca.snippets) {
       lines.push(`### ${s.filePath}:${s.lineNumber}`, '```', s.snippet, '```', '')
     }
+  }
+  if (rca.suspects?.length) {
+    lines.push('## Suspect changes')
+    for (const c of rca.suspects) {
+      const why = c.reasons?.length ? `: ${c.reasons.join('; ')}` : ''
+      lines.push(`- \`${c.commitId}\` ${c.message} (${c.author})${why}`)
+    }
+    lines.push('')
   }
   if (rca.commits?.length) {
     lines.push('## Related commits')
@@ -400,6 +409,22 @@ function App() {
                             </pre>
                           </div>
                         ))}
+                      </div>
+                    )}
+                    {msg.rca.suspects?.length > 0 && (
+                      <div className="rca-section">
+                        <h4>Suspect changes</h4>
+                        <ul className="commit-list">
+                          {msg.rca.suspects.map((suspect, idx) => (
+                            <li key={idx}>
+                              <code>{suspect.commitId}</code> {maskSecrets(suspect.message)}{' '}
+                              <span className="muted">({suspect.author})</span>
+                              {suspect.reasons?.length > 0 && (
+                                <div className="muted">{suspect.reasons.join('; ')}</div>
+                              )}
+                            </li>
+                          ))}
+                        </ul>
                       </div>
                     )}
                     {msg.rca.commits?.length > 0 && (
