@@ -174,4 +174,25 @@ class JsonLogParserTest {
     List<LogEntry> entries = parser.parse(content);
     assertThat(entries.get(0).level()).isEqualTo("CRITICAL");
   }
+
+  @Test
+  void parse_stackTraceField_isAddedToTheMessage() {
+    String content =
+        """
+        {"level":"ERROR","message":"login failed","stack_trace":"java.lang.NullPointerException\\n\\tat a.B.c(B.java:4)"}
+        {"level":"ERROR","msg":"boom","err":{"type":"TypeError","stack":"TypeError: x\\n    at f (app.js:3:1)"}}
+        {"level":"ERROR","message":"same","error":{"stack_trace":"same"}}
+        {"level":"INFO","message":"no trace"}
+        """;
+
+    List<LogEntry> entries = parser.parse(content);
+
+    assertThat(entries)
+        .extracting(LogEntry::message)
+        .containsExactly(
+            "login failed\njava.lang.NullPointerException\n\tat a.B.c(B.java:4)",
+            "boom\nTypeError: x\n    at f (app.js:3:1)",
+            "same",
+            "no trace");
+  }
 }

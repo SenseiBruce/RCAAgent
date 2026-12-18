@@ -167,6 +167,12 @@ A run that is still going or that didn't fail answers `409`, and one GitHub does
 
 In the web app's chat, paste the run's link into a message and it is analyzed straight away, with the usual result card. You can then ask for a fix pull request as for any other analysis.
 
+### Log formats
+
+`logContent` can be JSON lines, CloudWatch output or plain text. In plain text, a line that starts with a timestamp starts a new entry, in the layouts of Logback, Log4j, Spring Boot, Python `logging` and similar: a space or `T` between date and time, a dot or comma before the fraction, `Z`, an offset or no zone (read as UTC), and the level right after the timestamp or after a thread or logger name. A line that starts with a level and no timestamp, such as Maven's `[ERROR] ...`, gets that level.
+
+Stack traces stay with the line that logged them, so the model sees an error together with its exception and frames, and the time window isn't stretched by trace lines that have no timestamp. Java traces (`at ...`, `Caused by:`, `... 12 more`) and Python tracebacks are recognized, also when every line carries a timestamp, as in GitHub Actions logs; a trace with no log line before it becomes an error entry of its own. In the prompt, long runs of frames are shortened to the first 8 and last 4 of each exception, and every `Caused by:` is kept. In JSON logs, a stack trace in `stack_trace`, `stackTrace`, `exc_info`, `exception`, `error.stack_trace` or `err.stack` is added to the message.
+
 ### Analysis history
 
 Every analysis from `/analyze` and from chat is saved, and the response carries its `analysisId`. Raw log content is not stored, and GitHub tokens and credentials in URLs are masked before saving. Set `RCA_HISTORY_DIR` to keep history across restarts.

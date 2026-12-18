@@ -186,4 +186,190 @@ class PlainTextLogParserTest {
     assertThat(entries).hasSize(1);
     assertThat(entries.get(0).level()).isEqualTo("ERROR");
   }
+
+  @Test
+  void parse_javaStackTrace_staysWithTheLineThatLoggedIt() {
+    String content =
+        """
+        2026-11-05T08:41:17Z INFO  [exec-3] c.a.LoginController - Login attempt
+        2026-11-05T08:41:17Z ERROR [exec-3] c.a.LoginController - Unhandled exception
+        java.lang.NullPointerException: getPasswordHash() is null
+            at com.acme.auth.PasswordPolicy.isExpired(PasswordPolicy.java:31)
+            at com.acme.auth.LoginService.login(LoginService.java:57)
+        Caused by: java.lang.IllegalStateException: no hash
+        \tat com.acme.auth.User.hash(User.java:9)
+        \t... 12 more
+        2026-11-05T08:41:20Z INFO  [exec-5] c.a.LoginController - Login ok
+        """;
+
+    List<LogEntry> entries = parser.parse(content);
+
+    assertThat(entries).extracting(LogEntry::level).containsExactly("INFO", "ERROR", "INFO");
+    LogEntry error = entries.get(1);
+    assertThat(error.timestamp()).isEqualTo(Instant.parse("2026-11-05T08:41:17Z"));
+    assertThat(error.message())
+        .startsWith("[exec-3] c.a.LoginController - Unhandled exception\n")
+        .contains("java.lang.NullPointerException: getPasswordHash() is null")
+        .contains("    at com.acme.auth.LoginService.login(LoginService.java:57)")
+        .contains("Caused by: java.lang.IllegalStateException: no hash")
+        .endsWith("\t... 12 more");
+  }
+
+  @Test
+  void parse_pythonTraceback_staysWithItsErrorIncludingChainedOnes() {
+    String content =
+        """
+        2024-01-15 10:30:00,123 - app.db - ERROR - query failed
+        Traceback (most recent call last):
+          File "app/db.py", line 12, in run
+            cur.execute(q)
+        psycopg2.OperationalError: too many clients
+
+        During handling of the above exception, another exception occurred:
+
+        Traceback (most recent call last):
+          File "app/main.py", line 3, in <module>
+        RuntimeError: db down
+        """;
+
+    List<LogEntry> entries = parser.parse(content);
+
+    assertThat(entries).hasSize(1);
+    assertThat(entries.get(0).level()).isEqualTo("ERROR");
+    assertThat(entries.get(0).timestamp()).isEqualTo(Instant.parse("2024-01-15T10:30:00.123Z"));
+    assertThat(entries.get(0).message())
+        .startsWith("query failed\n")
+        .contains("  File \"app/db.py\", line 12, in run")
+        .endsWith("RuntimeError: db down");
+  }
+
+  @Test
+  void parse_traceWithNoLogLine_isAnErrorEntry() {
+    String content =
+        """
+        Exception in thread "main" java.lang.IllegalStateException: nope
+        \tat com.acme.Main.run(Main.java:1)
+        \tat com.acme.Main.main(Main.java:9)
+        """;
+
+    List<LogEntry> entries = parser.parse(content);
+
+    assertThat(entries).hasSize(1);
+    assertThat(entries.get(0).level()).isEqualTo("ERROR");
+    assertThat(entries.get(0).message()).contains("Main.java:9");
+  }
+
+  @Test
+  void parse_exceptionAfterAnInfoLine_startsItsOwnErrorEntry() {
+    String content =
+        """
+        2024-01-15T10:30:00Z INFO started
+        java.lang.RuntimeException: later
+        \tat com.acme.Job.run(Job.java:1)
+        """;
+
+    List<LogEntry> entries = parser.parse(content);
+
+    assertThat(entries).extracting(LogEntry::level).containsExactly("INFO", "ERROR");
+    assertThat(entries.get(1).timestamp()).isEqualTo(Instant.parse("2024-01-15T10:30:00Z"));
+    assertThat(entries.get(1).message()).endsWith("Job.java:1)");
+  }
+
+  @Test
+  void parse_lineWithoutTimestamp_takesThePreviousTimestamp() {
+    String content =
+        """
+        2024-01-15T10:30:00Z ERROR first
+        some note without a timestamp
+        """;
+
+    List<LogEntry> entries = parser.parse(content);
+
+    assertThat(entries).hasSize(2);
+    assertThat(entries.get(1).level()).isEqualTo("INFO");
+    assertThat(entries.get(1).timestamp()).isEqualTo(Instant.parse("2024-01-15T10:30:00Z"));
+  }
+
+  @Test
+  void parse_commonTimestampAndLevelLayouts() {
+    String content =
+        """
+        2024-01-15 10:30:00,123 [main] ERROR com.foo.Bar - boom
+        2024-01-15T10:30:00.123+05:30  ERROR 12345 --- [exec-1] c.e.UserService : NPE
+        2024-01-15 10:30:00 -0500 WARN slow
+        [2024-01-15 10:30:00] production.CRITICAL: Laravel thing
+        2024-01-15 10:30:00 SEVERE java.util.logging message
+        2024-01-15T10:30:00.1234567Z output with no level
+        """;
+
+    List<LogEntry> entries = parser.parse(content);
+
+    assertThat(entries)
+        .extracting(LogEntry::level)
+        .containsExactly("ERROR", "ERROR", "WARN", "CRITICAL", "ERROR", "INFO");
+    assertThat(entries)
+        .extracting(LogEntry::timestamp)
+        .containsExactly(
+            Instant.parse("2024-01-15T10:30:00.123Z"),
+            Instant.parse("2024-01-15T05:00:00.123Z"),
+            Instant.parse("2024-01-15T15:30:00Z"),
+            Instant.parse("2024-01-15T10:30:00Z"),
+            Instant.parse("2024-01-15T10:30:00Z"),
+            Instant.parse("2024-01-15T10:30:00.1234567Z"));
+    assertThat(entries.get(0).message()).isEqualTo("com.foo.Bar - boom");
+    assertThat(entries.get(3).message()).isEqualTo("Laravel thing");
+    assertThat(entries.get(5).message()).isEqualTo("output with no level");
+  }
+
+  @Test
+  void parse_timestampOnEveryLine_stillKeepsTheTraceTogether() {
+    String content =
+        """
+        2024-01-15T10:30:00.1000000Z ERROR Tests failed
+        2024-01-15T10:30:00.2000000Z java.lang.AssertionError: expected 1
+        2024-01-15T10:30:00.3000000Z \tat com.acme.FooTest.t(FooTest.java:22)
+        2024-01-15T10:30:01.0000000Z [INFO] next step
+        """;
+
+    List<LogEntry> entries = parser.parse(content);
+
+    assertThat(entries).extracting(LogEntry::level).containsExactly("ERROR", "INFO");
+    assertThat(entries.get(0).message())
+        .isEqualTo(
+            "Tests failed\njava.lang.AssertionError: expected 1\n"
+                + "\tat com.acme.FooTest.t(FooTest.java:22)");
+  }
+
+  @Test
+  void parse_levelAtLineStartWithoutTimestamp() {
+    String content =
+        """
+        [INFO] Building shop
+        [ERROR] Failed to execute goal compile
+        ERROR: relation "users" does not exist
+        errors happen
+        """;
+
+    List<LogEntry> entries = parser.parse(content);
+
+    assertThat(entries)
+        .extracting(LogEntry::level)
+        .containsExactly("INFO", "ERROR", "ERROR", "INFO");
+    assertThat(entries.get(1).message()).isEqualTo("Failed to execute goal compile");
+    assertThat(entries.get(2).message()).isEqualTo("relation \"users\" does not exist");
+  }
+
+  @Test
+  void parse_veryLongTrace_keepsALimitedNumberOfLines() {
+    StringBuilder content = new StringBuilder("2024-01-15T10:30:00Z ERROR deep\n");
+    for (int i = 0; i < PlainTextLogParser.MAX_FOLDED_LINES + 5; i++) {
+      content.append("\tat com.acme.Deep.m(Deep.java:").append(i).append(")\n");
+    }
+
+    List<LogEntry> entries = parser.parse(content.toString());
+
+    assertThat(entries).hasSize(1);
+    assertThat(entries.get(0).message().lines()).hasSize(PlainTextLogParser.MAX_FOLDED_LINES + 2);
+    assertThat(entries.get(0).message()).endsWith("... (5 more lines not kept)");
+  }
 }
