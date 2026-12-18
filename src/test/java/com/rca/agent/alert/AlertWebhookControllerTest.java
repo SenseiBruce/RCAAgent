@@ -82,6 +82,22 @@ class AlertWebhookControllerTest {
   }
 
   @Test
+  void pagerduty_passesSignatureAndBody() throws Exception {
+    when(alertService.handlePagerDuty(
+            eq("v1=abc"), argThat(b -> "{\"event\":{}}".equals(new String(b, UTF_8)))))
+        .thenReturn(new WebhookResult(202, Map.of("status", "accepted", "source", "pagerduty")));
+
+    mockMvc
+        .perform(
+            post("/api/v1/rca/webhooks/pagerduty")
+                .header("X-PagerDuty-Signature", "v1=abc")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"event\":{}}"))
+        .andExpect(status().isAccepted())
+        .andExpect(jsonPath("$.source").value("pagerduty"));
+  }
+
+  @Test
   void missingHeadersAndBody_stillReachService() throws Exception {
     when(alertService.handleGitHub(isNull(), isNull(), argThat(b -> b != null && b.length == 0)))
         .thenReturn(new WebhookResult(404, Map.of("code", "WebhookDisabled", "error", "off")));

@@ -34,6 +34,18 @@ class WebhookSignaturesTest {
   }
 
   @Test
+  void verifyPagerDuty_acceptsAnyOfSeveralV1Signatures() {
+    String hex = WebhookSignatures.hmacHex("pd", BODY);
+    assertThat(WebhookSignatures.verifyPagerDuty("pd", BODY, "v1=" + hex)).isTrue();
+    assertThat(WebhookSignatures.verifyPagerDuty("pd", BODY, "v1=ab12,v1=" + hex)).isTrue();
+    assertThat(WebhookSignatures.verifyPagerDuty("pd", BODY, "v1=ab12")).isFalse();
+    assertThat(WebhookSignatures.verifyPagerDuty("pd", BODY, hex)).isFalse();
+    assertThat(WebhookSignatures.verifyPagerDuty("pd", BODY, "v2=" + hex)).isFalse();
+    assertThat(WebhookSignatures.verifyPagerDuty("pd", BODY, null)).isFalse();
+    assertThat(WebhookSignatures.verifyPagerDuty("", BODY, "v1=" + hex)).isFalse();
+  }
+
+  @Test
   void verifySentry_acceptsBareHexInAnyCase() {
     String hex = WebhookSignatures.hmacHex("client-secret", BODY);
     assertThat(WebhookSignatures.verifySentry("client-secret", BODY, hex)).isTrue();
