@@ -115,6 +115,8 @@ See [`.env.example`](.env.example) for every environment variable. Common values
 | `SENTRY_REPO_URL` / `SENTRY_REPO_BRANCH` | Repository and branch to analyze for Sentry alerts | `GIT_REPO_URL`, default branch |
 | `SLACK_WEBHOOK_URL` | Slack incoming webhook (https) that receives each alert's result | empty (off) |
 | `RCA_PUBLIC_URL` | Where people reach this service (https), such as `https://rca.example.com`; Slack posts then link to each analysis's postmortem draft | empty |
+| `SLACK_DIGEST_CRON` | When to post the weekly incident digest to Slack, as a Spring cron expression such as `0 0 9 * * MON` | empty (off) |
+| `SLACK_DIGEST_ZONE` | Time zone of the digest's schedule and of the days it counts, such as `Asia/Kolkata` | `UTC` |
 | `RCA_EVAL_ENABLED` | Turn on the evaluation API (each case is a real LLM call) | `false` |
 | `RCA_EVAL_DIR` | Directory with extra evaluation cases (`*.json`) | empty |
 | `RCA_EVAL_PASS_THRESHOLD` | Score a case needs to pass (0 to 1) | `0.7` |
@@ -130,6 +132,7 @@ Machine-readable schema: [docs/openapi.yaml](docs/openapi.yaml). Request bodies 
 | `POST` | `/api/v1/rca/analyze` | Root cause analysis (`issueDescription` required) |
 | `GET` | `/api/v1/rca/analyses` | Saved analyses, newest first (`q`, `severity`, `feedback`, `limit`) |
 | `GET` | `/api/v1/rca/analyses/stats` | How many analyses were reviewed and how many were right |
+| `GET` | `/api/v1/rca/analyses/digest` | The weekly incident digest posted to Slack, as text (`days`, default 7; `tz`) |
 | `GET` | `/api/v1/rca/analyses/trends` | Incidents per day, severity and source, files that keep coming up, and incidents that keep coming back (`days`, default 14; `tz`, default UTC) |
 | `GET` | `/api/v1/rca/analyses/{id}` | One saved analysis in full |
 | `GET` | `/api/v1/rca/analyses/{id}/similar` | Saved analyses that read like this one (`limit`, default 5) |
@@ -279,6 +282,15 @@ curl -s -X POST https://rca.example.com/api/v1/rca/webhooks/generic \
 Repeats are skipped: when the same alert started an analysis within `RCA_ALERTS_DEDUP_WINDOW` (default 30 minutes), the webhook answers `200` with `"status": "duplicate"` and nothing is analyzed. A GitHub alert repeats when the same workflow fails again on the same commit, such as a re-run; a new commit is a new alert. A Sentry alert repeats when it is for the same Sentry issue, whether it came from an alert rule or the issue webhook; one without an issue id is always analyzed. An Alertmanager group repeats when Alertmanager resends it with the same firing alerts. A PagerDuty incident repeats when PagerDuty delivers the same event for it again; reopening it is a new alert. An Opsgenie alert repeats when Opsgenie delivers its creation again. A generic alert repeats when it has the same `id`; one without an `id` is always analyzed. An analysis that fails doesn't count, so the next copy is tried again.
 
 `rca.alerts.received` (tags `source`, `outcome`) counts deliveries in `/actuator/prometheus`.
+
+### Weekly Slack digest
+
+Set `SLACK_DIGEST_CRON` (with `SLACK_WEBHOOK_URL`) and the service posts a digest of the last 7 days' incidents to Slack on that schedule: how many were analyzed by severity and by source, up to five incidents that keep coming back (with how often and when last), and up to five files that keep coming up. With `RCA_PUBLIC_URL` set, each recurring incident links to its latest postmortem draft. The schedule is a Spring cron expression (seconds first) in `SLACK_DIGEST_ZONE`, which also decides where each day starts; an invalid expression stops startup with a message naming the setting.
+
+```bash
+SLACK_DIGEST_CRON='0 0 9 * * MON' SLACK_DIGEST_ZONE=Asia/Kolkata   # Mondays 9 AM IST
+curl -s 'http://localhost:8080/api/v1/rca/analyses/digest?days=7'  # preview it
+```
 
 ### Evaluation set
 

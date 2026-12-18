@@ -69,6 +69,8 @@ rca:
     slack:
       webhook-url: ${SLACK_WEBHOOK_URL:}
       public-url: ${RCA_PUBLIC_URL:}
+      digest-cron: ${SLACK_DIGEST_CRON:}
+      digest-zone: ${SLACK_DIGEST_ZONE:UTC}
 
 logging:
   level:

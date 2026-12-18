@@ -616,6 +616,8 @@ public class RcaProperties {
   public static class SlackProperties {
     private String webhookUrl;
     private String publicUrl;
+    private String digestCron;
+    private String digestZone = "UTC";
 
     public String getWebhookUrl() {
       return webhookUrl;
@@ -635,6 +637,27 @@ public class RcaProperties {
 
     public void setPublicUrl(String publicUrl) {
       this.publicUrl = publicUrl;
+    }
+
+    /**
+     * When to post the weekly incident digest to Slack, as a Spring cron expression such as {@code
+     * 0 0 9 * * MON}; blank posts none.
+     */
+    public String getDigestCron() {
+      return digestCron;
+    }
+
+    public void setDigestCron(String digestCron) {
+      this.digestCron = digestCron;
+    }
+
+    /** Time zone of the digest's schedule and of its days, such as {@code Asia/Kolkata}. */
+    public String getDigestZone() {
+      return digestZone;
+    }
+
+    public void setDigestZone(String digestZone) {
+      this.digestZone = digestZone;
     }
   }
 

@@ -112,6 +112,30 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/FeedbackStats"
+  /api/v1/rca/analyses/digest:
+    get:
+      summary: The incident digest that SLACK_DIGEST_CRON posts to Slack, in Slack's text format
+      parameters:
+        - in: query
+          name: days
+          description: Days to cover, today included (1 to 90)
+          schema:
+            type: integer
+            default: 7
+        - in: query
+          name: tz
+          description: Time zone the days are counted in; SLACK_DIGEST_ZONE by default
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The digest
+          content:
+            text/plain:
+              schema:
+                type: string
+        "400":
+          description: Unknown time zone or non-numeric days
   /api/v1/rca/analyses/trends:
     get:
       summary: Incident trends, hot files and recurring incidents

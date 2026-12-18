@@ -13,6 +13,7 @@
 
 ### Added
 
+- Weekly incident digest to Slack on `SLACK_DIGEST_CRON` (counts by severity and source, incidents that keep coming back, files that keep coming up); preview it at `GET /api/v1/rca/analyses/digest`
 - Web app: suspect commits, with why each is a suspect, under "Suspect changes" in the chat's result card (and its Markdown copy) and in Past analyses; the chat API's `rca` card carries them as `suspects` (bundled frontend not rebuilt yet)
 - `POST /api/v1/rca/analyses/{id}/postmortem/issue` opens a saved analysis's postmortem draft as a GitHub issue and remembers it per repository (`postmortemIssues` on the analysis), so asking again returns the same issue; the caller's `X-GitHub-Token` can target any repository, the service's `GITHUB_TOKEN` only the analysis's own repository or `GIT_REPO_URL`
 - Opsgenie webhook (`/api/v1/rca/webhooks/opsgenie`, `OPSGENIE_WEBHOOK_TOKEN` as a bearer token in a custom header): each newly created alert starts an analysis of `OPSGENIE_REPO_URL`, with the alert as a log line followed by its description; repeats of the same alert are skipped
