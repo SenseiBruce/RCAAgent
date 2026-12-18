@@ -310,6 +310,9 @@ public class RcaProperties {
     private GitHubAlertProperties github = new GitHubAlertProperties();
     private SentryAlertProperties sentry = new SentryAlertProperties();
     private AlertmanagerProperties alertmanager = new AlertmanagerProperties();
+    private PagerDutyProperties pagerduty = new PagerDutyProperties();
+    private GenericAlertProperties generic = new GenericAlertProperties();
+    private OpsgenieProperties opsgenie = new OpsgenieProperties();
     private SlackProperties slack = new SlackProperties();
 
     public int getWorkers() {
@@ -362,6 +365,30 @@ public class RcaProperties {
 
     public void setAlertmanager(AlertmanagerProperties alertmanager) {
       this.alertmanager = alertmanager;
+    }
+
+    public PagerDutyProperties getPagerduty() {
+      return pagerduty;
+    }
+
+    public void setPagerduty(PagerDutyProperties pagerduty) {
+      this.pagerduty = pagerduty;
+    }
+
+    public GenericAlertProperties getGeneric() {
+      return generic;
+    }
+
+    public void setGeneric(GenericAlertProperties generic) {
+      this.generic = generic;
+    }
+
+    public OpsgenieProperties getOpsgenie() {
+      return opsgenie;
+    }
+
+    public void setOpsgenie(OpsgenieProperties opsgenie) {
+      this.opsgenie = opsgenie;
     }
 
     public SlackProperties getSlack() {
@@ -480,10 +507,117 @@ public class RcaProperties {
     }
   }
 
+  /**
+   * PagerDuty v3 webhook settings. The webhook is off while {@code secret} is blank; it is the
+   * secret PagerDuty shows when the webhook subscription is created.
+   */
+  public static class PagerDutyProperties {
+    private String secret;
+    private String repoUrl;
+    private String branch;
+
+    public String getSecret() {
+      return secret;
+    }
+
+    public void setSecret(String secret) {
+      this.secret = secret;
+    }
+
+    /** Repository to analyze for PagerDuty incidents; falls back to {@code rca.git.repo-url}. */
+    public String getRepoUrl() {
+      return repoUrl;
+    }
+
+    public void setRepoUrl(String repoUrl) {
+      this.repoUrl = repoUrl;
+    }
+
+    public String getBranch() {
+      return branch;
+    }
+
+    public void setBranch(String branch) {
+      this.branch = branch;
+    }
+  }
+
+  /**
+   * Generic JSON alert webhook settings. The webhook is off while {@code secret} is blank; senders
+   * sign the body with it or send it as a bearer token.
+   */
+  public static class GenericAlertProperties {
+    private String secret;
+    private String repoUrl;
+    private String branch;
+
+    public String getSecret() {
+      return secret;
+    }
+
+    public void setSecret(String secret) {
+      this.secret = secret;
+    }
+
+    /** Repository to analyze when an alert names none; falls back to {@code rca.git.repo-url}. */
+    public String getRepoUrl() {
+      return repoUrl;
+    }
+
+    public void setRepoUrl(String repoUrl) {
+      this.repoUrl = repoUrl;
+    }
+
+    public String getBranch() {
+      return branch;
+    }
+
+    public void setBranch(String branch) {
+      this.branch = branch;
+    }
+  }
+
+  /**
+   * Opsgenie webhook integration settings. The webhook is off while {@code token} is blank; add it
+   * to the integration as the custom header {@code Authorization: Bearer <token>}.
+   */
+  public static class OpsgenieProperties {
+    private String token;
+    private String repoUrl;
+    private String branch;
+
+    public String getToken() {
+      return token;
+    }
+
+    public void setToken(String token) {
+      this.token = token;
+    }
+
+    /** Repository to analyze for Opsgenie alerts; falls back to {@code rca.git.repo-url}. */
+    public String getRepoUrl() {
+      return repoUrl;
+    }
+
+    public void setRepoUrl(String repoUrl) {
+      this.repoUrl = repoUrl;
+    }
+
+    public String getBranch() {
+      return branch;
+    }
+
+    public void setBranch(String branch) {
+      this.branch = branch;
+    }
+  }
+
   /** Slack incoming webhook. Nothing is posted while {@code webhookUrl} is blank. */
   public static class SlackProperties {
     private String webhookUrl;
     private String publicUrl;
+    private String digestCron;
+    private String digestZone = "UTC";
 
     public String getWebhookUrl() {
       return webhookUrl;
@@ -503,6 +637,27 @@ public class RcaProperties {
 
     public void setPublicUrl(String publicUrl) {
       this.publicUrl = publicUrl;
+    }
+
+    /**
+     * When to post the weekly incident digest to Slack, as a Spring cron expression such as {@code
+     * 0 0 9 * * MON}; blank posts none.
+     */
+    public String getDigestCron() {
+      return digestCron;
+    }
+
+    public void setDigestCron(String digestCron) {
+      this.digestCron = digestCron;
+    }
+
+    /** Time zone of the digest's schedule and of its days, such as {@code Asia/Kolkata}. */
+    public String getDigestZone() {
+      return digestZone;
+    }
+
+    public void setDigestZone(String digestZone) {
+      this.digestZone = digestZone;
     }
   }
 

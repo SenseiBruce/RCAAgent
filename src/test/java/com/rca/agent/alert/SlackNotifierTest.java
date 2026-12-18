@@ -126,6 +126,16 @@ class SlackNotifierTest {
     assertThat(SlackNotifier.escape(null)).isEmpty();
   }
 
+  @Test
+  void notifyDigest_postsTextAsIs() throws Exception {
+    server.enqueue(new MockResponse().setResponseCode(200));
+
+    TestableSlack testable = new TestableSlack(properties, server.url("/hook").toString());
+
+    assertThat(testable.notifyDigest("*Incident digest*")).isTrue();
+    assertThat(postedText()).isEqualTo("*Incident digest*");
+  }
+
   private String postedText() throws Exception {
     return new ObjectMapper()
         .readTree(server.takeRequest().getBody().readUtf8())

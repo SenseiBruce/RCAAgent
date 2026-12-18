@@ -8,13 +8,16 @@ import java.time.ZoneOffset;
 import java.util.List;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -32,6 +35,7 @@ import org.springframework.web.bind.annotation.RestController;
  *   <li>{@code GET /api/v1/rca/analyses/{id}} — one saved analysis in full
  *   <li>{@code GET /api/v1/rca/analyses/{id}/similar} — saved analyses that read like it
  *   <li>{@code GET /api/v1/rca/analyses/{id}/postmortem} — a Markdown postmortem draft
+ *   <li>{@code POST /api/v1/rca/analyses/{id}/postmortem/issue} — open that draft as a GitHub issue
  *   <li>{@code PUT /api/v1/rca/analyses/{id}/feedback} — review an analysis
  *   <li>{@code DELETE /api/v1/rca/analyses/{id}/feedback} — remove its review
  * </ul>
@@ -45,9 +49,11 @@ public class HistoryController {
   private static final int POSTMORTEM_SIMILAR = 3;
 
   private final AnalysisHistoryService history;
+  private final PostmortemIssueService issues;
 
-  public HistoryController(AnalysisHistoryService history) {
+  public HistoryController(AnalysisHistoryService history, PostmortemIssueService issues) {
     this.history = history;
+    this.issues = issues;
   }
 
   /**
@@ -144,6 +150,28 @@ public class HistoryController {
       response.header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString());
     }
     return response.body(PostmortemRenderer.render(record, similar));
+  }
+
+  /**
+   * Opens the postmortem draft of a saved analysis as a GitHub issue, or returns the issue it was
+   * already opened as in that repository.
+   *
+   * @param id the analysis id
+   * @param token the caller's GitHub token; without it, {@code GITHUB_TOKEN} is used for the
+   *     analysis's own repository only
+   * @param request optional repository, {@code owner/name} or a URL
+   * @return 201 with the new issue, or 200 with the existing one
+   */
+  @PostMapping("/{id}/postmortem/issue")
+  public ResponseEntity<PostmortemIssue> postmortemIssue(
+      @PathVariable String id,
+      @RequestHeader(value = "X-GitHub-Token", required = false) String token,
+      @Valid @RequestBody(required = false) PostmortemIssueRequest request) {
+    String repo = request == null ? null : request.repo();
+    PostmortemIssueService.Outcome outcome =
+        issues.open(id, repo, token).orElseThrow(() -> new AnalysisNotFoundException(id));
+    return ResponseEntity.status(outcome.created() ? HttpStatus.CREATED : HttpStatus.OK)
+        .body(outcome.issue());
   }
 
   /**
