@@ -143,4 +143,57 @@ class LogAnalyzerServiceTest {
     List<LogEntry> entries = service.analyze(content);
     assertThat(entries).hasSize(1);
   }
+
+  @Test
+  void summarizeForLlm_keepsTheStackTraceOfAnError() {
+    String content =
+        """
+        2024-01-15T10:30:00Z INFO request started
+        2024-01-15T10:30:01Z ERROR login failed
+        java.lang.NullPointerException: getPasswordHash() is null
+            at com.acme.auth.PasswordPolicy.isExpired(PasswordPolicy.java:31)
+        """;
+
+    String summary = service.summarizeForLlm(service.analyze(content));
+
+    assertThat(summary).contains("Total entries: 2");
+    assertThat(summary).contains("Errors/Warnings: 1");
+    assertThat(summary)
+        .contains(
+            "ERROR - login failed\n"
+                + "java.lang.NullPointerException: getPasswordHash() is null\n"
+                + "    at com.acme.auth.PasswordPolicy.isExpired(PasswordPolicy.java:31)");
+  }
+
+  @Test
+  void condenseTrace_shortensLongRunsOfFramesButKeepsEveryCause() {
+    StringBuilder message = new StringBuilder("deep\njava.lang.RuntimeException: top");
+    for (int i = 0; i < 30; i++) {
+      message.append("\n\tat com.acme.F.m").append(i).append("(F.java:").append(i).append(")");
+    }
+    message.append("\nCaused by: java.lang.IllegalArgumentException: root");
+    for (int i = 0; i < 3; i++) {
+      message.append("\n\tat com.acme.G.n").append(i).append("(G.java:").append(i).append(")");
+    }
+
+    String condensed = LogAnalyzerService.condenseTrace(message.toString());
+
+    int head = LogAnalyzerService.TRACE_HEAD;
+    int tail = LogAnalyzerService.TRACE_TAIL;
+    assertThat(condensed.lines()).hasSize(2 + head + 1 + tail + 1 + 3);
+    assertThat(condensed)
+        .startsWith("deep\njava.lang.RuntimeException: top\n\tat com.acme.F.m0(F.java:0)")
+        .contains("... (" + (30 - head - tail) + " frames left out)")
+        .contains("(F.java:" + (head - 1) + ")")
+        .doesNotContain("(F.java:" + head + ")")
+        .contains("(F.java:29)")
+        .contains("Caused by: java.lang.IllegalArgumentException: root")
+        .endsWith("\tat com.acme.G.n2(G.java:2)");
+  }
+
+  @Test
+  void condenseTrace_leavesShortMessagesAlone() {
+    String message = "boom\n\tat com.acme.A.b(A.java:1)";
+    assertThat(LogAnalyzerService.condenseTrace(message)).isEqualTo(message);
+  }
 }

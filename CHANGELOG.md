@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- Plain-text logs keep stack traces with the line that logged them: exception lines and frames used to become separate INFO entries stamped with the current time, so the prompt left them out and the time window stretched to now; Logback, Log4j and Python layouts (comma millis, offsets, level after a thread or logger) and level-first lines now parse, JSON stack trace fields are added to the message, and long traces are shortened in the prompt
 - Blame of error locations now works for files named only by their name, as in Java stack traces; they are looked up in the repository first
 - Chat no longer stores GitHub PATs in history or sends them to the LLM
 - Chat auto-fix now reuses the last RCA recommendations and code snippets

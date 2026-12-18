@@ -217,4 +217,20 @@ class CodeContextServiceTest {
     assertThat(service.resolveRepoPath(tempDir.toString(), "src/main/java/com/acme/b/Config.java"))
         .isEqualTo("src/main/java/com/acme/b/Config.java");
   }
+
+  @Test
+  void extractFileReferences_traceInOneEntry_givesReferencesInFrameOrder() {
+    List<LogEntry> entries =
+        List.of(
+            entry(
+                "NPE in UserService.java:42\n"
+                    + "\tat com.acme.Repo.find(Repo.java:7)\n"
+                    + "\tat com.acme.UserService.get(UserService.java:42)"));
+
+    List<FileReference> refs = service.extractFileReferences(entries);
+
+    assertThat(refs)
+        .containsExactly(
+            new FileReference("UserService.java", 42), new FileReference("Repo.java", 7));
+  }
 }

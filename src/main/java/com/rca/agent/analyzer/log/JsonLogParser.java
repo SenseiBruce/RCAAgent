@@ -23,6 +23,18 @@ public class JsonLogParser implements LogParser {
   private static final Logger log = LoggerFactory.getLogger(JsonLogParser.class);
   private final ObjectMapper objectMapper = new ObjectMapper();
 
+  /** Fields that hold an entry's stack trace, as paths into the JSON object. */
+  private static final List<List<String>> TRACE_FIELDS =
+      List.of(
+          List.of("stack_trace"),
+          List.of("stackTrace"),
+          List.of("exc_info"),
+          List.of("exception"),
+          List.of("error.stack_trace"),
+          List.of("error", "stack_trace"),
+          List.of("err", "stack"),
+          List.of("error", "stack"));
+
   @Override
   public boolean canParse(String content) {
     String trimmed = content.trim();
@@ -43,7 +55,7 @@ public class JsonLogParser implements LogParser {
             new LogEntry(
                 extractTimestamp(node),
                 extractField(node, "level", "severity", "log_level"),
-                extractField(node, "message", "msg", "error"),
+                withStackTrace(extractField(node, "message", "msg", "error"), node),
                 extractField(node, "logger", "source", "class"),
                 extractMetadata(node)));
       } catch (Exception e) {
@@ -70,6 +82,27 @@ public class JsonLogParser implements LogParser {
       if (node.has(field)) return node.get(field).asText();
     }
     return "";
+  }
+
+  /**
+   * Adds the entry's stack trace to its message, so that it reaches the prompt and its file
+   * references are found. Logback's and Log4j's JSON encoders, Elastic Common Schema, pino and
+   * python-json-logger each keep it in a field of their own.
+   */
+  private String withStackTrace(String message, JsonNode node) {
+    String trace = "";
+    for (List<String> path : TRACE_FIELDS) {
+      JsonNode candidate = node;
+      for (String field : path) {
+        candidate = candidate.path(field);
+      }
+      if (candidate.isTextual() && !candidate.asText().isBlank()) {
+        trace = candidate.asText().strip();
+        break;
+      }
+    }
+    if (trace.isEmpty() || message.contains(trace)) return message;
+    return message.isBlank() ? trace : message + "\n" + trace;
   }
 
   private Map<String, String> extractMetadata(JsonNode node) {
