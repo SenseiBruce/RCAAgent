@@ -174,6 +174,36 @@ public class AnalysisHistoryService {
   }
 
   /**
+   * Deletes a saved analysis, including its file when history is kept on disk.
+   *
+   * @param id the analysis id
+   * @return whether an analysis with that id was deleted
+   */
+  public boolean remove(String id) {
+    if (id == null) return false;
+    synchronized (records) {
+      if (records.remove(id) == null) return false;
+      delete(id);
+    }
+    log.info("Deleted analysis {}", id);
+    return true;
+  }
+
+  /**
+   * Deletes analyses older than {@code rca.history.max-age}. Does nothing when no age is set.
+   *
+   * @return how many analyses were deleted
+   */
+  public int pruneExpired() {
+    int removed;
+    synchronized (records) {
+      removed = dropExpired();
+    }
+    if (removed > 0) log.info("Deleted {} analyses older than {}", removed, maxAge);
+    return removed;
+  }
+
+  /**
    * Lists saved analyses, newest first.
    *
    * @param query optional text to find in the issue description or root cause (case-insensitive)
@@ -236,36 +266,6 @@ public class AnalysisHistoryService {
    */
   public Optional<AnalysisRecord> clearFeedback(String id) {
     return updateFeedback(id, null);
-  }
-
-  /**
-   * Deletes a saved analysis, including its file when history is kept on disk.
-   *
-   * @param id the analysis id
-   * @return whether an analysis with that id was deleted
-   */
-  public boolean remove(String id) {
-    if (id == null) return false;
-    synchronized (records) {
-      if (records.remove(id) == null) return false;
-      delete(id);
-    }
-    log.info("Deleted analysis {}", id);
-    return true;
-  }
-
-  /**
-   * Deletes analyses older than {@code rca.history.max-age}. Does nothing when no age is set.
-   *
-   * @return how many analyses were deleted
-   */
-  public int pruneExpired() {
-    int removed;
-    synchronized (records) {
-      removed = dropExpired();
-    }
-    if (removed > 0) log.info("Deleted {} analyses older than {}", removed, maxAge);
-    return removed;
   }
 
   /**
