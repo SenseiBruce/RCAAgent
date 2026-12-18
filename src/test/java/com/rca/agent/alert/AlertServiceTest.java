@@ -34,6 +34,7 @@ class AlertServiceTest {
   private static final String AM_TOKEN = "am-token";
   private static final String PD_SECRET = "pd-secret";
   private static final String GENERIC_SECRET = "generic-secret";
+  private static final String OG_TOKEN = "og-token";
 
   private RcaProperties properties;
   private RcaService rcaService;
@@ -63,6 +64,7 @@ class AlertServiceTest {
     properties.getAlerts().getAlertmanager().setToken(AM_TOKEN);
     properties.getAlerts().getPagerduty().setSecret(PD_SECRET);
     properties.getAlerts().getGeneric().setSecret(GENERIC_SECRET);
+    properties.getAlerts().getOpsgenie().setToken(OG_TOKEN);
     rcaService = mock(RcaService.class);
     logFetcher = mock(GitHubActionsLogFetcher.class);
     slack = mock(SlackNotifier.class);
@@ -588,6 +590,74 @@ class AlertServiceTest {
     properties.getAlerts().getGeneric().setSecret(null);
     assertThat(service.handleGeneric(null, "Bearer ", bytes("{}")).status()).isEqualTo(404);
     assertThat(service.rejectOversizedGeneric().status()).isEqualTo(404);
+  }
+
+  @Test
+  void opsgenie_createdAlert_isAnalyzedAgainstConfiguredRepo() {
+    properties.getAlerts().getOpsgenie().setRepoUrl("https://github.com/acme/orders.git");
+    properties.getAlerts().getOpsgenie().setBranch("prod");
+    byte[] body = bytes(OpsgenieParserTest.CREATED);
+
+    WebhookResult answer = service.handleOpsgenie("Bearer " + OG_TOKEN, body);
+
+    assertThat(answer.status()).isEqualTo(202);
+    assertThat(answer.body()).containsEntry("source", "opsgenie");
+    verify(rcaService)
+        .analyze(
+            argThat(
+                (RcaRequest r) ->
+                    r.issueDescription().startsWith("Opsgenie alert on checkout-api")
+                        && r.logContent().contains("[Opsgenie #1791 P1]")
+                        && r.logContent().contains("Connection is not available")
+                        && r.repoPath().equals("https://github.com/acme/orders.git")
+                        && r.branch().equals("prod")),
+            eq("opsgenie"));
+    verify(slack).notifyResult(any(AlertEvent.class), eq(result));
+    assertThat(count("opsgenie", "accepted")).isEqualTo(1);
+  }
+
+  @Test
+  void opsgenie_repeatIsSkippedAndDefaultRepoIsUsed() {
+    properties.getGit().setRepoUrl("https://github.com/acme/default.git");
+    byte[] body = bytes(OpsgenieParserTest.CREATED);
+    service.handleOpsgenie("Bearer " + OG_TOKEN, body);
+
+    WebhookResult repeat = service.handleOpsgenie("Bearer " + OG_TOKEN, body);
+
+    assertThat(repeat.status()).isEqualTo(200);
+    assertThat(repeat.body()).containsEntry("status", "duplicate");
+    verify(rcaService, times(1))
+        .analyze(
+            argThat((RcaRequest r) -> "https://github.com/acme/default.git".equals(r.repoPath())),
+            eq("opsgenie"));
+  }
+
+  @Test
+  void opsgenie_badTokenOtherActionsAndMalformed() {
+    byte[] body = bytes(OpsgenieParserTest.CREATED);
+    WebhookResult wrong = service.handleOpsgenie("Bearer nope", body);
+    assertThat(wrong.status()).isEqualTo(401);
+    assertThat(wrong.body()).containsEntry("code", "BadToken");
+    assertThat(service.handleOpsgenie(null, body).status()).isEqualTo(401);
+    assertThat(service.handleOpsgenie(OG_TOKEN, body).status()).isEqualTo(401);
+    assertThat(count("opsgenie", "bad_token")).isEqualTo(3);
+
+    byte[] closed = bytes(OpsgenieParserTest.CREATED.replace("\"Create\"", "\"Close\""));
+    WebhookResult ignored = service.handleOpsgenie("Bearer " + OG_TOKEN, closed);
+    assertThat(ignored.status()).isEqualTo(200);
+    assertThat(ignored.body()).containsEntry("status", "ignored");
+
+    byte[] bad = bytes("{oops");
+    assertThat(service.handleOpsgenie("Bearer " + OG_TOKEN, bad).status()).isEqualTo(400);
+    verifyNoInteractions(rcaService);
+  }
+
+  @Test
+  void opsgenie_withoutTokenIsDisabledAndOversizedIsRejected() {
+    assertThat(service.rejectOversizedOpsgenie().status()).isEqualTo(413);
+    properties.getAlerts().getOpsgenie().setToken("");
+    assertThat(service.handleOpsgenie("Bearer ", bytes("{}")).status()).isEqualTo(404);
+    assertThat(service.rejectOversizedOpsgenie().status()).isEqualTo(404);
   }
 
   /** A clock the tests can move forward. */

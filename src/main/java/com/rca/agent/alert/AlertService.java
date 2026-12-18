@@ -267,6 +267,40 @@ public class AlertService {
                     WebhookResult.error(400, "MissingTitle", "The alert needs a title")));
   }
 
+  /**
+   * Handles an Opsgenie webhook integration delivery, authorized with a bearer token that the
+   * integration sends as a custom header.
+   *
+   * @param authorization the {@code Authorization} header
+   * @param body the raw body
+   * @return the answer for Opsgenie
+   */
+  public WebhookResult handleOpsgenie(String authorization, byte[] body) {
+    var opsgenie = properties.getAlerts().getOpsgenie();
+    Optional<WebhookResult> rejected =
+        checkDelivery(OpsgenieParser.SOURCE, opsgenie.getToken(), body);
+    if (rejected.isPresent()) return rejected.get();
+    if (!WebhookSignatures.verifyBearer(opsgenie.getToken(), authorization)) {
+      return count(
+          OpsgenieParser.SOURCE,
+          "bad_token",
+          WebhookResult.error(401, "BadToken", "Bearer token does not match"));
+    }
+    Optional<JsonNode> payload = readJson(body);
+    if (payload.isEmpty()) return count(OpsgenieParser.SOURCE, "bad_json", badJson());
+    String repo = blankToNull(opsgenie.getRepoUrl());
+    if (repo == null) repo = blankToNull(properties.getGit().getRepoUrl());
+    String branch = blankToNull(opsgenie.getBranch());
+    return OpsgenieParser.parse(payload.get(), repo, branch)
+        .map(this::submit)
+        .orElseGet(
+            () ->
+                count(
+                    OpsgenieParser.SOURCE,
+                    "ignored",
+                    WebhookResult.ignored("Only newly created alerts start an analysis")));
+  }
+
   /** Answers a GitHub delivery whose body was over {@link #MAX_BODY_BYTES} and not read. */
   public WebhookResult rejectOversizedGitHub() {
     return rejectOversized(
@@ -295,6 +329,11 @@ public class AlertService {
   public WebhookResult rejectOversizedGeneric() {
     return rejectOversized(
         GenericAlertParser.SOURCE, properties.getAlerts().getGeneric().getSecret());
+  }
+
+  /** Answers an Opsgenie delivery whose body was over {@link #MAX_BODY_BYTES} and not read. */
+  public WebhookResult rejectOversizedOpsgenie() {
+    return rejectOversized(OpsgenieParser.SOURCE, properties.getAlerts().getOpsgenie().getToken());
   }
 
   private WebhookResult rejectOversized(String source, String secret) {
