@@ -82,6 +82,57 @@ class AlertWebhookControllerTest {
   }
 
   @Test
+  void opsgenie_passesAuthorizationAndBody() throws Exception {
+    when(alertService.handleOpsgenie(
+            eq("Bearer t"), argThat(b -> "{\"action\":\"Create\"}".equals(new String(b, UTF_8)))))
+        .thenReturn(new WebhookResult(202, Map.of("status", "accepted", "source", "opsgenie")));
+
+    mockMvc
+        .perform(
+            post("/api/v1/rca/webhooks/opsgenie")
+                .header("Authorization", "Bearer t")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"action\":\"Create\"}"))
+        .andExpect(status().isAccepted())
+        .andExpect(jsonPath("$.source").value("opsgenie"));
+  }
+
+  @Test
+  void pagerduty_passesSignatureAndBody() throws Exception {
+    when(alertService.handlePagerDuty(
+            eq("v1=abc"), argThat(b -> "{\"event\":{}}".equals(new String(b, UTF_8)))))
+        .thenReturn(new WebhookResult(202, Map.of("status", "accepted", "source", "pagerduty")));
+
+    mockMvc
+        .perform(
+            post("/api/v1/rca/webhooks/pagerduty")
+                .header("X-PagerDuty-Signature", "v1=abc")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"event\":{}}"))
+        .andExpect(status().isAccepted())
+        .andExpect(jsonPath("$.source").value("pagerduty"));
+  }
+
+  @Test
+  void generic_passesBothAuthHeadersAndBody() throws Exception {
+    when(alertService.handleGeneric(
+            eq("sha256=ab"),
+            eq("Bearer s"),
+            argThat(b -> "{\"title\":\"t\"}".equals(new String(b, UTF_8)))))
+        .thenReturn(new WebhookResult(202, Map.of("status", "accepted", "source", "generic")));
+
+    mockMvc
+        .perform(
+            post("/api/v1/rca/webhooks/generic")
+                .header("X-RCA-Signature", "sha256=ab")
+                .header("Authorization", "Bearer s")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"title\":\"t\"}"))
+        .andExpect(status().isAccepted())
+        .andExpect(jsonPath("$.source").value("generic"));
+  }
+
+  @Test
   void missingHeadersAndBody_stillReachService() throws Exception {
     when(alertService.handleGitHub(isNull(), isNull(), argThat(b -> b != null && b.length == 0)))
         .thenReturn(new WebhookResult(404, Map.of("code", "WebhookDisabled", "error", "off")));

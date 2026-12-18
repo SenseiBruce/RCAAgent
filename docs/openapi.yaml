@@ -395,6 +395,119 @@ paths:
           description: Body too large
         "503":
           description: Too many alerts queued; retry later
+  /api/v1/rca/webhooks/pagerduty:
+    post:
+      summary: PagerDuty v3 webhook
+      description: incident.triggered and incident.reopened start an analysis in the background; other events are ignored and pagey.ping answers pong. Off until PAGERDUTY_WEBHOOK_SECRET is set.
+      parameters:
+        - in: header
+          name: X-PagerDuty-Signature
+          description: "One or more comma-separated v1=<hex HMAC-SHA256 of the body with the subscription secret>"
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "202":
+          description: Analysis queued
+        "200":
+          description: Ping, an event that doesn't start an analysis, or a repeat of a recent alert (`status` is `duplicate`)
+        "400":
+          description: Empty or malformed body
+        "401":
+          description: Signature does not match
+        "404":
+          description: Webhook not enabled
+        "413":
+          description: Body too large
+        "503":
+          description: Too many alerts queued; retry later
+  /api/v1/rca/webhooks/opsgenie:
+    post:
+      summary: Opsgenie webhook integration
+      description: The Create action starts an analysis in the background; other actions (acknowledge, close, notes) are ignored. Off until OPSGENIE_WEBHOOK_TOKEN is set; add it to the integration as a custom header.
+      parameters:
+        - in: header
+          name: Authorization
+          description: "Bearer <OPSGENIE_WEBHOOK_TOKEN>"
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "202":
+          description: Analysis queued
+        "200":
+          description: An action that doesn't start an analysis, or a repeat of a recent alert (`status` is `duplicate`)
+        "400":
+          description: Empty or malformed body
+        "401":
+          description: Bearer token does not match
+        "404":
+          description: Webhook not enabled
+        "413":
+          description: Body too large
+        "503":
+          description: Too many alerts queued; retry later
+  /api/v1/rca/webhooks/generic:
+    post:
+      summary: Generic JSON alert webhook
+      description: A plain JSON alert from any tool starts an analysis in the background. Off until GENERIC_WEBHOOK_SECRET is set; send either X-RCA-Signature or the secret as a bearer token.
+      parameters:
+        - in: header
+          name: X-RCA-Signature
+          description: "sha256=<hex HMAC-SHA256 of the body with GENERIC_WEBHOOK_SECRET>"
+          schema:
+            type: string
+        - in: header
+          name: Authorization
+          description: "Bearer <GENERIC_WEBHOOK_SECRET>, for senders that can't sign"
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title]
+              properties:
+                title: { type: string }
+                description: { type: string }
+                severity: { type: string, description: "critical, high, warning, low, info…" }
+                service: { type: string }
+                logs:
+                  description: Log text, or an array of log lines (up to 500 are used)
+                  oneOf:
+                    - type: string
+                    - type: array
+                      items: { type: string }
+                repo: { type: string, description: Repository to analyze; GENERIC_REPO_URL when left out }
+                branch: { type: string }
+                startedAt: { type: string, format: date-time }
+                url: { type: string, description: Link back to the alert (http or https) }
+                id: { type: string, description: Alerts with the same id are repeats }
+      responses:
+        "202":
+          description: Analysis queued
+        "200":
+          description: A repeat of a recent alert (`status` is `duplicate`)
+        "400":
+          description: Empty or malformed body, or no title (MissingTitle)
+        "401":
+          description: Neither the signature nor the bearer token matches
+        "404":
+          description: Webhook not enabled
+        "413":
+          description: Body too large
+        "503":
+          description: Too many alerts queued; retry later
   /api/v1/rca/eval/cases:
     get:
       summary: List evaluation cases (needs RCA_EVAL_ENABLED=true)
