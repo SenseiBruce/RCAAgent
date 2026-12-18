@@ -348,13 +348,14 @@ class PlainTextLogParserTest {
         [ERROR] Failed to execute goal compile
         ERROR: relation "users" does not exist
         errors happen
+          [WARNING] indented, still its own entry
         """;
 
     List<LogEntry> entries = parser.parse(content);
 
     assertThat(entries)
         .extracting(LogEntry::level)
-        .containsExactly("INFO", "ERROR", "ERROR", "INFO");
+        .containsExactly("INFO", "ERROR", "ERROR", "INFO", "WARNING");
     assertThat(entries.get(1).message()).isEqualTo("Failed to execute goal compile");
     assertThat(entries.get(2).message()).isEqualTo("relation \"users\" does not exist");
   }

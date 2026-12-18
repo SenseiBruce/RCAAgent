@@ -128,16 +128,16 @@ public class PlainTextLogParser implements LogParser {
       return new Draft(timestamp, "INFO", rest.trim());
     }
 
-    if (previous != null && continues(line, previous)) {
-      previous.fold(line);
-      return null;
-    }
     Instant timestamp = inherited != null ? inherited : Instant.now();
     Matcher levelFirst = LEVEL_FIRST.matcher(head);
     if (levelFirst.matches()) {
       String level = levelFirst.group(1) != null ? levelFirst.group(1) : levelFirst.group(2);
       String message = levelFirst.group(3) != null ? levelFirst.group(3).trim() : "";
       return new Draft(timestamp, normalize(level), message);
+    }
+    if (previous != null && continues(line, previous)) {
+      previous.fold(line);
+      return null;
     }
     String level = EXCEPTION_LINE.matcher(head).matches() ? "ERROR" : "INFO";
     return new Draft(timestamp, level, head);
