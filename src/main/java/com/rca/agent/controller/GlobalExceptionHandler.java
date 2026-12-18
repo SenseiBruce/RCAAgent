@@ -7,6 +7,7 @@ import com.rca.agent.eval.EvalRunningException;
 import com.rca.agent.eval.UnknownEvalCaseException;
 import com.rca.agent.fix.AutoFixException;
 import com.rca.agent.history.AnalysisNotFoundException;
+import com.rca.agent.history.PostmortemIssueException;
 import com.rca.agent.service.RcaException;
 import java.time.Instant;
 import java.util.Map;
@@ -106,6 +107,25 @@ public class GlobalExceptionHandler {
           case NOT_FOUND -> "RunNotFound";
           case NOT_FINISHED -> "RunNotFinished";
           case DID_NOT_FAIL -> "RunDidNotFail";
+          case GITHUB_ERROR -> "GitHubError";
+        };
+    return ResponseEntity.status(status).body(errorBody(ex.getMessage(), error));
+  }
+
+  @ExceptionHandler(PostmortemIssueException.class)
+  public ResponseEntity<Map<String, Object>> handlePostmortemIssue(PostmortemIssueException ex) {
+    log.warn("Postmortem issue not opened: {}", ex.getMessage());
+    HttpStatus status =
+        switch (ex.reason()) {
+          case NO_TOKEN, NO_REPOSITORY -> HttpStatus.BAD_REQUEST;
+          case REPOSITORY_NOT_ALLOWED -> HttpStatus.FORBIDDEN;
+          case GITHUB_ERROR -> HttpStatus.BAD_GATEWAY;
+        };
+    String error =
+        switch (ex.reason()) {
+          case NO_TOKEN -> "GitHubTokenMissing";
+          case NO_REPOSITORY -> "RepositoryMissing";
+          case REPOSITORY_NOT_ALLOWED -> "RepositoryNotAllowed";
           case GITHUB_ERROR -> "GitHubError";
         };
     return ResponseEntity.status(status).body(errorBody(ex.getMessage(), error));

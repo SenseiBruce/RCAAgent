@@ -13,6 +13,7 @@
 
 ### Added
 
+- `POST /api/v1/rca/analyses/{id}/postmortem/issue` opens a saved analysis's postmortem draft as a GitHub issue and remembers it per repository (`postmortemIssues` on the analysis), so asking again returns the same issue; the caller's `X-GitHub-Token` can target any repository, the service's `GITHUB_TOKEN` only the analysis's own repository or `GIT_REPO_URL`
 - Opsgenie webhook (`/api/v1/rca/webhooks/opsgenie`, `OPSGENIE_WEBHOOK_TOKEN` as a bearer token in a custom header): each newly created alert starts an analysis of `OPSGENIE_REPO_URL`, with the alert as a log line followed by its description; repeats of the same alert are skipped
 - Generic JSON alert webhook (`/api/v1/rca/webhooks/generic`, `GENERIC_WEBHOOK_SECRET` as an HMAC signature or a bearer token) for tools without a webhook of their own, such as Datadog or Grafana: `title` plus optional `description`, `severity`, `service`, `logs`, `repo`, `branch`, `startedAt`, `url` and `id` (repeats with the same `id` are skipped)
 - PagerDuty v3 webhook (`/api/v1/rca/webhooks/pagerduty`, signed with `PAGERDUTY_WEBHOOK_SECRET`): each triggered or reopened incident starts an analysis of `PAGERDUTY_REPO_URL`, with the incident as a log line; repeats are skipped, the test ping answers 200, and a rotated secret's second signature is accepted
