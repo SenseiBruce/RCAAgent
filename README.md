@@ -105,6 +105,12 @@ See [`.env.example`](.env.example) for every environment variable. Common values
 | `SENTRY_WEBHOOK_SECRET` | Turns on the Sentry webhook; the Sentry integration's client secret | empty (off) |
 | `ALERTMANAGER_WEBHOOK_TOKEN` | Turns on the Prometheus Alertmanager webhook; the bearer token Alertmanager sends | empty (off) |
 | `ALERTMANAGER_REPO_URL` / `ALERTMANAGER_REPO_BRANCH` | Repository and branch to analyze for Alertmanager alerts | `GIT_REPO_URL`, default branch |
+| `PAGERDUTY_WEBHOOK_SECRET` | Turns on the PagerDuty webhook; the secret PagerDuty shows when you add the webhook subscription | empty (off) |
+| `PAGERDUTY_REPO_URL` / `PAGERDUTY_REPO_BRANCH` | Repository and branch to analyze for PagerDuty incidents | `GIT_REPO_URL`, default branch |
+| `GENERIC_WEBHOOK_SECRET` | Turns on the generic JSON alert webhook; senders sign the body with it or send it as a bearer token | empty (off) |
+| `GENERIC_REPO_URL` / `GENERIC_REPO_BRANCH` | Repository and branch to analyze when a generic alert names none | `GIT_REPO_URL`, default branch |
+| `OPSGENIE_WEBHOOK_TOKEN` | Turns on the Opsgenie webhook; the bearer token you add to the Opsgenie webhook integration as a custom header | empty (off) |
+| `OPSGENIE_REPO_URL` / `OPSGENIE_REPO_BRANCH` | Repository and branch to analyze for Opsgenie alerts | `GIT_REPO_URL`, default branch |
 | `RCA_ALERTS_DEDUP_WINDOW` | How long a repeat of the same alert is skipped after it starts an analysis (`0` turns this off) | `30m` |
 | `SENTRY_REPO_URL` / `SENTRY_REPO_BRANCH` | Repository and branch to analyze for Sentry alerts | `GIT_REPO_URL`, default branch |
 | `SLACK_WEBHOOK_URL` | Slack incoming webhook (https) that receives each alert's result | empty (off) |
@@ -131,10 +137,15 @@ Machine-readable schema: [docs/openapi.yaml](docs/openapi.yaml). Request bodies 
 | `GET` | `/api/v1/rca/analyses/{id}` | One saved analysis in full |
 | `GET` | `/api/v1/rca/analyses/{id}/similar` | Saved analyses that read like this one (`limit`, default 5) |
 | `GET` | `/api/v1/rca/analyses/{id}/postmortem` | A Markdown postmortem draft (`download=true` to save it as a file) |
+| `POST` | `/api/v1/rca/analyses/{id}/postmortem/issue` | Open the postmortem draft as a GitHub issue (optional `repo`, `X-GitHub-Token` header) |
 | `PUT` | `/api/v1/rca/analyses/{id}/feedback` | Review an analysis (`verdict`: `CORRECT`, `PARTIAL` or `WRONG`, optional `note`) |
 | `DELETE` | `/api/v1/rca/analyses/{id}/feedback` | Remove an analysis's review |
 | `POST` | `/api/v1/rca/webhooks/github` | GitHub `workflow_run` webhook; failed runs start an analysis |
 | `POST` | `/api/v1/rca/webhooks/sentry` | Sentry alert-rule and new-issue webhook |
+| `POST` | `/api/v1/rca/webhooks/alertmanager` | Prometheus Alertmanager webhook; firing alert groups start an analysis |
+| `POST` | `/api/v1/rca/webhooks/pagerduty` | PagerDuty v3 webhook; triggered and reopened incidents start an analysis |
+| `POST` | `/api/v1/rca/webhooks/opsgenie` | Opsgenie webhook integration; newly created alerts start an analysis |
+| `POST` | `/api/v1/rca/webhooks/generic` | A plain JSON alert from any tool (Datadog, Grafana, a script); starts an analysis |
 | `GET` | `/api/v1/rca/eval/cases` | Evaluation cases (needs `RCA_EVAL_ENABLED=true`) |
 | `GET` | `/api/v1/rca/eval/runs` | Earlier evaluation runs, newest first, and what got worse in each |
 | `POST` | `/api/v1/rca/eval/runs` | Run the evaluation set and score each answer (optional `caseIds`) |
@@ -154,7 +165,7 @@ curl -s http://localhost:8080/api/v1/rca/analyze \
 
 ### Suspect commits
 
-When an analysis has a repository and its logs point at files and lines (a stack trace, `file:line`), the response's `suspectCommits` lists up to 3 commits from the time window that most likely caused it: first those that last changed the lines around an error line (from `git blame`, 3 lines either side), then those that changed a file the errors point at. Each comes with its reasons, such as `last changed the lines around UserService.java:42`. They are also given to the model as suspects to check against the evidence, shown as the likely culprit in the chat, and listed in the postmortem draft. A file named only by its name, as in a Java stack trace, is looked up in the repository first, so blame works for it too.
+When an analysis has a repository and its logs point at files and lines (a stack trace, `file:line`), the response's `suspectCommits` lists up to 3 commits from the time window that most likely caused it: first those that last changed the lines around an error line (from `git blame`, 3 lines either side), then those that changed a file the errors point at. Each comes with its reasons, such as `last changed the lines around UserService.java:42`. They are also given to the model as suspects to check against the evidence, shown as the likely culprit in the chat, listed with their reasons under **Suspect changes** in the chat's result card and in **Past analyses**, and listed in the postmortem draft. A file named only by its name, as in a Java stack trace, is looked up in the repository first, so blame works for it too.
 
 ### Analyze a GitHub Actions run
 
@@ -215,6 +226,15 @@ New analyses learn from reviewed ones. When an analysis from `/analyze`, chat or
 curl -s -OJ 'http://localhost:8080/api/v1/rca/analyses/<analysisId>/postmortem?download=true'
 ```
 
+To track the action items where the team already works, open the draft as a GitHub issue. It is titled `Postmortem: <issue>` and the analysis keeps it (in `postmortemIssues`, one per repository), so asking again for the same repository returns the same issue instead of opening a second one. The issue goes to the analysis's repository unless you name another with `repo` (`owner/name` or a URL). With your own token in `X-GitHub-Token` it can go to any repository that token can write to; without one, the service's `GITHUB_TOKEN` is used, and then only for the analysis's repository or `GIT_REPO_URL`, so the API can't be used to open issues wherever that token reaches. The answer is `201` with the issue's `number` and `url`, or `200` with the earlier issue; GitHub's refusals (a bad token, no access, issues turned off) come back as `502` with the reason.
+
+```bash
+curl -s -X POST http://localhost:8080/api/v1/rca/analyses/<analysisId>/postmortem/issue \
+  -H "X-GitHub-Token: $MY_GITHUB_TOKEN" \
+  -H 'Content-Type: application/json' -d '{"repo":"acme/shop"}'
+# {"repo":"acme/shop","number":128,"url":"https://github.com/acme/shop/issues/128","createdAt":"…"}
+```
+
 `GET /api/v1/rca/analyses/trends` adds up the last `days` days (1 to 90, default 14, today included), counted in the time zone `tz` (default UTC):
 
 - `total`, `bySeverity` (most severe first) and `bySource` (`api`, `chat`, a webhook name)
@@ -228,7 +248,7 @@ curl -s 'http://localhost:8080/api/v1/rca/analyses/trends?days=30&tz=Asia/Kolkat
 
 ### Alert webhooks
 
-Alerts can start an analysis on their own. Each webhook stays off until its secret is set, checks the HMAC-SHA256 signature (for Alertmanager, the bearer token) on every delivery, and answers `202` once the analysis is queued (`503` if too many are already queued, so the sender retries). The result is saved to history and, when `SLACK_WEBHOOK_URL` is set, posted to Slack with the severity, root cause, first recommendation and a link back to the alert. The post also names up to two past incidents that read like it (similarity 0.3 or more), with their root cause and how they were reviewed, so the team sees a problem coming back, and links to the postmortem draft when `RCA_PUBLIC_URL` is set.
+Alerts can start an analysis on their own. Each webhook stays off until its secret is set, checks the HMAC-SHA256 signature (for Alertmanager and Opsgenie, the bearer token; for generic alerts, either) on every delivery, and answers `202` once the analysis is queued (`503` if too many are already queued, so the sender retries). The result is saved to history and, when `SLACK_WEBHOOK_URL` is set, posted to Slack with the severity, root cause, first recommendation and a link back to the alert. The post also names up to two past incidents that read like it (similarity 0.3 or more), with their root cause and how they were reviewed, so the team sees a problem coming back, and links to the postmortem draft when `RCA_PUBLIC_URL` is set.
 
 - **GitHub Actions:** add a repository or organization webhook pointing at `/api/v1/rca/webhooks/github`, content type `application/json`, with the "Workflow runs" event and your `GITHUB_WEBHOOK_SECRET`. Failed or timed-out runs are analyzed against the run's repository and branch, looking at commits from the 24 hours before the run. When `GITHUB_TOKEN` can read Actions, the tail of each failed job's log (`GITHUB_WEBHOOK_MAX_LOG_LINES`, default 300) is included.
 - **Sentry:** create an internal integration with the webhook URL `/api/v1/rca/webhooks/sentry`, turn on "Alert Rule Action" and the issue webhook, and set `SENTRY_WEBHOOK_SECRET` to its client secret. Add the integration as an action on an alert rule. The event's stack trace becomes the log input, so the analysis can open the failing lines in `SENTRY_REPO_URL`.
@@ -244,7 +264,22 @@ receivers:
             credentials: <ALERTMANAGER_WEBHOOK_TOKEN>
 ```
 
-Repeats are skipped: when the same alert started an analysis within `RCA_ALERTS_DEDUP_WINDOW` (default 30 minutes), the webhook answers `200` with `"status": "duplicate"` and nothing is analyzed. A GitHub alert repeats when the same workflow fails again on the same commit, such as a re-run; a new commit is a new alert. A Sentry alert repeats when it is for the same Sentry issue, whether it came from an alert rule or the issue webhook; one without an issue id is always analyzed. An Alertmanager group repeats when Alertmanager resends it with the same firing alerts. An analysis that fails doesn't count, so the next copy is tried again.
+- **PagerDuty:** in PagerDuty, add a generic webhook (v3) subscription for a service or account pointing at `/api/v1/rca/webhooks/pagerduty`, with the event types "incident.triggered" and "incident.reopened", and set `PAGERDUTY_WEBHOOK_SECRET` to the secret PagerDuty shows once it is created. Each triggered or reopened incident becomes one analysis of `PAGERDUTY_REPO_URL`: the incident is a log line with its number, priority, service and urgency, and commits from the 24 hours before it started are checked. Signatures are checked against every `v1=` value in `X-PagerDuty-Signature`, so rotating the secret doesn't drop deliveries, and PagerDuty's test ping answers `200`. Other events, such as acknowledged or resolved, are ignored.
+
+- **Opsgenie:** in Opsgenie, add a Webhook integration with the URL `/api/v1/rca/webhooks/opsgenie`, turn on "Alert is created" under the actions it forwards, and add the custom header `Authorization` with the value `Bearer <OPSGENIE_WEBHOOK_TOKEN>`. Each newly created alert becomes one analysis of `OPSGENIE_REPO_URL`: the alert is a log line with its short id, priority, entity, source and tags, followed by the lines of its description (up to 200), which often hold the error itself, and commits from the 24 hours before it was created are checked. P4 and P5 alerts are logged as warnings. Other actions, such as acknowledge, close or a note, are ignored.
+
+- **Any other tool (generic JSON):** set `GENERIC_WEBHOOK_SECRET` and have the tool post JSON to `/api/v1/rca/webhooks/generic`, either signed (`X-RCA-Signature: sha256=<hex HMAC-SHA256 of the body>`, as GitHub signs) or with `Authorization: Bearer <GENERIC_WEBHOOK_SECRET>` for tools that can only set headers, such as Datadog or Grafana webhooks. Only `title` is required (`400` without it). `logs` (a string or an array of lines, up to 500) become the log input, or else the alert itself becomes one log line; `repo` and `branch` pick what to analyze (else `GENERIC_REPO_URL`); `startedAt` (ISO-8601) sets the 24-hour commit window; `url` links back to the alert; and `id` marks repeats.
+
+```bash
+body='{"id":"dd-123","title":"Checkout p99 above 2s","severity":"critical","service":"checkout-api",
+       "startedAt":"2026-12-13T10:00:00Z","logs":["2026-12-13T09:59:58Z ERROR HikariPool-1 - Connection is not available"]}'
+curl -s -X POST https://rca.example.com/api/v1/rca/webhooks/generic \
+  -H 'Content-Type: application/json' \
+  -H "X-RCA-Signature: sha256=$(printf '%s' "$body" | openssl dgst -sha256 -hmac "$GENERIC_WEBHOOK_SECRET" -r | cut -d' ' -f1)" \
+  -d "$body"
+```
+
+Repeats are skipped: when the same alert started an analysis within `RCA_ALERTS_DEDUP_WINDOW` (default 30 minutes), the webhook answers `200` with `"status": "duplicate"` and nothing is analyzed. A GitHub alert repeats when the same workflow fails again on the same commit, such as a re-run; a new commit is a new alert. A Sentry alert repeats when it is for the same Sentry issue, whether it came from an alert rule or the issue webhook; one without an issue id is always analyzed. An Alertmanager group repeats when Alertmanager resends it with the same firing alerts. A PagerDuty incident repeats when PagerDuty delivers the same event for it again; reopening it is a new alert. An Opsgenie alert repeats when Opsgenie delivers its creation again. A generic alert repeats when it has the same `id`; one without an `id` is always analyzed. An analysis that fails doesn't count, so the next copy is tried again.
 
 `rca.alerts.received` (tags `source`, `outcome`) counts deliveries in `/actuator/prometheus`.
 
