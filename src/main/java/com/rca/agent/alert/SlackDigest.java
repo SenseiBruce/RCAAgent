@@ -10,7 +10,6 @@ import com.rca.agent.history.IncidentTrends.RecurringIncident;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.DateTimeException;
-import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
@@ -146,7 +145,7 @@ public class SlackDigest implements SchedulingConfigurer {
       if (!trends.bySource().isEmpty()) {
         text.append("\n*By source:* ").append(counts(trends.bySource()));
       }
-      appendRecurring(text, trends.recurring(), root);
+      appendRecurring(text, trends.recurring(), root, zoneOf(trends));
       appendHotFiles(text, trends.hotFiles());
     }
     if (root != null) text.append("\n<").append(escape(root)).append("/|Open RCA Agent>");
@@ -154,7 +153,7 @@ public class SlackDigest implements SchedulingConfigurer {
   }
 
   private static void appendRecurring(
-      StringBuilder text, List<RecurringIncident> recurring, String root) {
+      StringBuilder text, List<RecurringIncident> recurring, String root, ZoneId zone) {
     if (recurring == null || recurring.isEmpty()) return;
     text.append("\n*Keeps coming back:*");
     for (RecurringIncident r : recurring.stream().limit(MAX_ITEMS).toList()) {
@@ -163,7 +162,9 @@ public class SlackDigest implements SchedulingConfigurer {
           .append(" — ")
           .append(r.count())
           .append(" times");
-      if (r.lastSeen() != null) text.append(", last ").append(day(r.lastSeen()));
+      if (r.lastSeen() != null) {
+        text.append(", last ").append(DAY.format(r.lastSeen().atZone(zone)));
+      }
       if (r.analysisIds() == null || r.analysisIds().isEmpty()) continue;
       String newest = r.analysisIds().getFirst();
       if (root == null) {
@@ -201,8 +202,13 @@ public class SlackDigest implements SchedulingConfigurer {
     return ", " + range + " (" + escape(trends.zone()) + ")";
   }
 
-  private static String day(Instant instant) {
-    return DAY.format(instant.atZone(ZoneOffset.UTC));
+  /** The zone the trends' days were counted in, so dates match the window; UTC if unknown. */
+  private static ZoneId zoneOf(IncidentTrends trends) {
+    try {
+      return trends.zone() == null ? ZoneOffset.UTC : ZoneId.of(trends.zone());
+    } catch (DateTimeException e) {
+      return ZoneOffset.UTC;
+    }
   }
 
   private static String counts(Map<String, Integer> counts) {

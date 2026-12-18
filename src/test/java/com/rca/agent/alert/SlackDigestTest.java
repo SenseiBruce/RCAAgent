@@ -140,6 +140,27 @@ class SlackDigestTest {
   }
 
   @Test
+  void render_givesLastSeenDatesInTheDigestZone() {
+    Instant lateEvening = Instant.parse("2026-12-16T20:00:00Z");
+    RecurringIncident late =
+        new RecurringIncident("Disk full", "HIGH", 2, LAST, lateEvening, List.of("id-9"));
+    IncidentTrends kolkata =
+        new IncidentTrends(
+            LAST,
+            lateEvening,
+            "Asia/Kolkata",
+            7,
+            2,
+            Map.of("HIGH", 2),
+            Map.of("api", 2),
+            week(),
+            List.of(),
+            List.of(late));
+
+    assertThat(SlackDigest.render(kolkata, null)).contains("Disk full — 2 times, last Dec 17");
+  }
+
+  @Test
   void render_listsAtMostFiveOfEach() {
     List<RecurringIncident> many = new ArrayList<>();
     List<HotFile> files = new ArrayList<>();
