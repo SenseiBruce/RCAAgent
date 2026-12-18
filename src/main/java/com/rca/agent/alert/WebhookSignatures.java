@@ -17,6 +17,7 @@ public final class WebhookSignatures {
   private static final String HMAC = "HmacSHA256";
   private static final String GITHUB_PREFIX = "sha256=";
   private static final String BEARER = "Bearer ";
+  private static final String PAGERDUTY_PREFIX = "v1=";
 
   private WebhookSignatures() {}
 
@@ -43,6 +44,27 @@ public final class WebhookSignatures {
    */
   public static boolean verifySentry(String secret, byte[] body, String header) {
     return matches(secret, body, header);
+  }
+
+  /**
+   * Checks PagerDuty's {@code X-PagerDuty-Signature} header: one or more comma-separated {@code
+   * v1=<hex>} signatures, more than one while a secret is being rotated. Any match is enough.
+   *
+   * @param secret the webhook subscription's secret
+   * @param body the raw request body
+   * @param header the header value
+   * @return whether a signature matches
+   */
+  public static boolean verifyPagerDuty(String secret, byte[] body, String header) {
+    if (header == null) return false;
+    for (String part : header.split(",")) {
+      String trimmed = part.trim();
+      if (trimmed.startsWith(PAGERDUTY_PREFIX)
+          && matches(secret, body, trimmed.substring(PAGERDUTY_PREFIX.length()))) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /**

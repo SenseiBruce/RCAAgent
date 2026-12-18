@@ -20,6 +20,12 @@ import org.springframework.web.bind.annotation.RestController;
  *       {@code SENTRY_WEBHOOK_SECRET}.
  *   <li>{@code POST /api/v1/rca/webhooks/alertmanager} — Prometheus Alertmanager; firing alert
  *       groups are analyzed. Authorized with the bearer token {@code ALERTMANAGER_WEBHOOK_TOKEN}.
+ *   <li>{@code POST /api/v1/rca/webhooks/pagerduty} — PagerDuty v3 webhooks; triggered and reopened
+ *       incidents are analyzed. Signed with {@code PAGERDUTY_WEBHOOK_SECRET}.
+ *   <li>{@code POST /api/v1/rca/webhooks/generic} — a plain JSON alert from any tool that can send
+ *       one. Signed with, or authorized by the bearer token, {@code GENERIC_WEBHOOK_SECRET}.
+ *   <li>{@code POST /api/v1/rca/webhooks/opsgenie} — Opsgenie webhook integrations; newly created
+ *       alerts are analyzed. Authorized with the bearer token {@code OPSGENIE_WEBHOOK_TOKEN}.
  * </ul>
  *
  * <p>Each answers 202 once the analysis is queued; the result is saved to history and posted to
@@ -65,6 +71,37 @@ public class AlertWebhookController {
     byte[] body = readBounded(request);
     if (body == null) return toResponse(alertService.rejectOversizedAlertmanager());
     return toResponse(alertService.handleAlertmanager(authorization, body));
+  }
+
+  @PostMapping("/pagerduty")
+  public ResponseEntity<Map<String, String>> pagerduty(
+      @RequestHeader(value = "X-PagerDuty-Signature", required = false) String signature,
+      HttpServletRequest request)
+      throws IOException {
+    byte[] body = readBounded(request);
+    if (body == null) return toResponse(alertService.rejectOversizedPagerDuty());
+    return toResponse(alertService.handlePagerDuty(signature, body));
+  }
+
+  @PostMapping("/generic")
+  public ResponseEntity<Map<String, String>> generic(
+      @RequestHeader(value = "X-RCA-Signature", required = false) String signature,
+      @RequestHeader(value = "Authorization", required = false) String authorization,
+      HttpServletRequest request)
+      throws IOException {
+    byte[] body = readBounded(request);
+    if (body == null) return toResponse(alertService.rejectOversizedGeneric());
+    return toResponse(alertService.handleGeneric(signature, authorization, body));
+  }
+
+  @PostMapping("/opsgenie")
+  public ResponseEntity<Map<String, String>> opsgenie(
+      @RequestHeader(value = "Authorization", required = false) String authorization,
+      HttpServletRequest request)
+      throws IOException {
+    byte[] body = readBounded(request);
+    if (body == null) return toResponse(alertService.rejectOversizedOpsgenie());
+    return toResponse(alertService.handleOpsgenie(authorization, body));
   }
 
   /**

@@ -32,6 +32,9 @@ class AlertServiceTest {
   private static final String GH_SECRET = "gh-secret";
   private static final String SENTRY_SECRET = "sentry-secret";
   private static final String AM_TOKEN = "am-token";
+  private static final String PD_SECRET = "pd-secret";
+  private static final String GENERIC_SECRET = "generic-secret";
+  private static final String OG_TOKEN = "og-token";
 
   private RcaProperties properties;
   private RcaService rcaService;
@@ -59,6 +62,9 @@ class AlertServiceTest {
     properties.getAlerts().getGithub().setSecret(GH_SECRET);
     properties.getAlerts().getSentry().setSecret(SENTRY_SECRET);
     properties.getAlerts().getAlertmanager().setToken(AM_TOKEN);
+    properties.getAlerts().getPagerduty().setSecret(PD_SECRET);
+    properties.getAlerts().getGeneric().setSecret(GENERIC_SECRET);
+    properties.getAlerts().getOpsgenie().setToken(OG_TOKEN);
     rcaService = mock(RcaService.class);
     logFetcher = mock(GitHubActionsLogFetcher.class);
     slack = mock(SlackNotifier.class);
@@ -434,6 +440,224 @@ class AlertServiceTest {
     properties.getAlerts().getAlertmanager().setToken(" ");
     assertThat(service.handleAlertmanager("Bearer  ", bytes("{}")).status()).isEqualTo(404);
     assertThat(service.rejectOversizedAlertmanager().status()).isEqualTo(404);
+  }
+
+  private static String pdSig(byte[] body) {
+    return "v1=" + WebhookSignatures.hmacHex(PD_SECRET, body);
+  }
+
+  @Test
+  void pagerduty_triggeredIncident_isAnalyzedAgainstConfiguredRepo() {
+    properties.getAlerts().getPagerduty().setRepoUrl("https://github.com/acme/orders.git");
+    properties.getAlerts().getPagerduty().setBranch("prod");
+    byte[] body = bytes(PagerDutyParserTest.TRIGGERED);
+
+    WebhookResult answer = service.handlePagerDuty(pdSig(body), body);
+
+    assertThat(answer.status()).isEqualTo(202);
+    assertThat(answer.body()).containsEntry("source", "pagerduty");
+    verify(rcaService)
+        .analyze(
+            argThat(
+                (RcaRequest r) ->
+                    r.issueDescription().startsWith("PagerDuty incident triggered on Orders API")
+                        && r.logContent().contains("[PagerDuty #42 P1]")
+                        && r.repoPath().equals("https://github.com/acme/orders.git")
+                        && r.branch().equals("prod")),
+            eq("pagerduty"));
+    verifyNoInteractions(logFetcher);
+    verify(slack).notifyResult(any(AlertEvent.class), eq(result));
+    assertThat(count("pagerduty", "accepted")).isEqualTo(1);
+  }
+
+  @Test
+  void pagerduty_redeliveryIsSkippedAndRotatedSecretIsAccepted() {
+    properties.getGit().setRepoUrl("https://github.com/acme/default.git");
+    byte[] body = bytes(PagerDutyParserTest.TRIGGERED);
+    service.handlePagerDuty(pdSig(body), body);
+
+    String rotating = "v1=" + WebhookSignatures.hmacHex("old-secret", body) + ", " + pdSig(body);
+    WebhookResult repeat = service.handlePagerDuty(rotating, body);
+
+    assertThat(repeat.status()).isEqualTo(200);
+    assertThat(repeat.body()).containsEntry("status", "duplicate");
+    verify(rcaService, times(1))
+        .analyze(
+            argThat((RcaRequest r) -> "https://github.com/acme/default.git".equals(r.repoPath())),
+            eq("pagerduty"));
+  }
+
+  @Test
+  void pagerduty_pingBadSignatureOtherEventsAndMalformed() {
+    byte[] ping = bytes("{\"event\":{\"event_type\":\"pagey.ping\"}}");
+    WebhookResult pong = service.handlePagerDuty(pdSig(ping), ping);
+    assertThat(pong.status()).isEqualTo(200);
+    assertThat(pong.body()).containsEntry("status", "pong");
+
+    byte[] body = bytes(PagerDutyParserTest.TRIGGERED);
+    WebhookResult wrong = service.handlePagerDuty("v1=" + "0".repeat(64), body);
+    assertThat(wrong.status()).isEqualTo(401);
+    assertThat(wrong.body()).containsEntry("code", "BadSignature");
+    assertThat(service.handlePagerDuty(null, body).status()).isEqualTo(401);
+    String bare = WebhookSignatures.hmacHex(PD_SECRET, body);
+    assertThat(service.handlePagerDuty(bare, body).status()).isEqualTo(401);
+    assertThat(count("pagerduty", "bad_signature")).isEqualTo(3);
+
+    byte[] resolved =
+        bytes(PagerDutyParserTest.TRIGGERED.replace("incident.triggered", "incident.resolved"));
+    WebhookResult ignored = service.handlePagerDuty(pdSig(resolved), resolved);
+    assertThat(ignored.status()).isEqualTo(200);
+    assertThat(ignored.body()).containsEntry("status", "ignored");
+
+    byte[] bad = bytes("{oops");
+    assertThat(service.handlePagerDuty(pdSig(bad), bad).status()).isEqualTo(400);
+    verifyNoInteractions(rcaService);
+  }
+
+  @Test
+  void pagerduty_withoutSecretIsDisabledAndOversizedIsRejected() {
+    assertThat(service.rejectOversizedPagerDuty().status()).isEqualTo(413);
+    properties.getAlerts().getPagerduty().setSecret("");
+    assertThat(service.handlePagerDuty("v1=00", bytes("{}")).status()).isEqualTo(404);
+    assertThat(service.rejectOversizedPagerDuty().status()).isEqualTo(404);
+  }
+
+  @Test
+  void generic_signedAlert_isAnalyzedWithItsOwnRepo() {
+    properties.getAlerts().getGeneric().setRepoUrl("https://github.com/acme/default.git");
+    byte[] body = bytes(GenericAlertParserTest.FULL);
+    String signature = "sha256=" + WebhookSignatures.hmacHex(GENERIC_SECRET, body);
+
+    WebhookResult answer = service.handleGeneric(signature, null, body);
+
+    assertThat(answer.status()).isEqualTo(202);
+    assertThat(answer.body()).containsEntry("source", "generic");
+    verify(rcaService)
+        .analyze(
+            argThat(
+                (RcaRequest r) ->
+                    r.issueDescription().startsWith("Alert 'Checkout p99 latency above 2s'")
+                        && r.logContent().contains("HikariPool-1")
+                        && r.repoPath().equals("https://github.com/acme/checkout.git")
+                        && r.branch().equals("release")),
+            eq("generic"));
+    verify(slack).notifyResult(any(AlertEvent.class), eq(result));
+    assertThat(count("generic", "accepted")).isEqualTo(1);
+  }
+
+  @Test
+  void generic_bearerTokenWorksAndRepeatsAreSkipped() {
+    properties.getAlerts().getGeneric().setRepoUrl("https://github.com/acme/default.git");
+    properties.getAlerts().getGeneric().setBranch("prod");
+    byte[] body = bytes("{\"id\":\"a-1\",\"title\":\"Disk full\"}");
+
+    assertThat(service.handleGeneric(null, "Bearer " + GENERIC_SECRET, body).status())
+        .isEqualTo(202);
+    WebhookResult repeat = service.handleGeneric(null, "Bearer " + GENERIC_SECRET, body);
+
+    assertThat(repeat.body()).containsEntry("status", "duplicate");
+    verify(rcaService, times(1))
+        .analyze(
+            argThat(
+                (RcaRequest r) ->
+                    "https://github.com/acme/default.git".equals(r.repoPath())
+                        && "prod".equals(r.branch())),
+            eq("generic"));
+  }
+
+  @Test
+  void generic_badAuthMissingTitleAndMalformed() {
+    byte[] body = bytes(GenericAlertParserTest.FULL);
+    assertThat(service.handleGeneric("sha256=00", null, body).status()).isEqualTo(401);
+    assertThat(service.handleGeneric(null, "Bearer nope", body).status()).isEqualTo(401);
+    assertThat(service.handleGeneric(null, null, body).status()).isEqualTo(401);
+    assertThat(count("generic", "bad_signature")).isEqualTo(3);
+
+    byte[] noTitle = bytes("{\"description\":\"x\"}");
+    WebhookResult missing = service.handleGeneric(null, "Bearer " + GENERIC_SECRET, noTitle);
+    assertThat(missing.status()).isEqualTo(400);
+    assertThat(missing.body()).containsEntry("code", "MissingTitle");
+
+    byte[] bad = bytes("[1,2]");
+    assertThat(service.handleGeneric(null, "Bearer " + GENERIC_SECRET, bad).status())
+        .isEqualTo(400);
+    verifyNoInteractions(rcaService);
+  }
+
+  @Test
+  void generic_withoutSecretIsDisabledAndOversizedIsRejected() {
+    assertThat(service.rejectOversizedGeneric().status()).isEqualTo(413);
+    properties.getAlerts().getGeneric().setSecret(null);
+    assertThat(service.handleGeneric(null, "Bearer ", bytes("{}")).status()).isEqualTo(404);
+    assertThat(service.rejectOversizedGeneric().status()).isEqualTo(404);
+  }
+
+  @Test
+  void opsgenie_createdAlert_isAnalyzedAgainstConfiguredRepo() {
+    properties.getAlerts().getOpsgenie().setRepoUrl("https://github.com/acme/orders.git");
+    properties.getAlerts().getOpsgenie().setBranch("prod");
+    byte[] body = bytes(OpsgenieParserTest.CREATED);
+
+    WebhookResult answer = service.handleOpsgenie("Bearer " + OG_TOKEN, body);
+
+    assertThat(answer.status()).isEqualTo(202);
+    assertThat(answer.body()).containsEntry("source", "opsgenie");
+    verify(rcaService)
+        .analyze(
+            argThat(
+                (RcaRequest r) ->
+                    r.issueDescription().startsWith("Opsgenie alert on checkout-api")
+                        && r.logContent().contains("[Opsgenie #1791 P1]")
+                        && r.logContent().contains("Connection is not available")
+                        && r.repoPath().equals("https://github.com/acme/orders.git")
+                        && r.branch().equals("prod")),
+            eq("opsgenie"));
+    verify(slack).notifyResult(any(AlertEvent.class), eq(result));
+    assertThat(count("opsgenie", "accepted")).isEqualTo(1);
+  }
+
+  @Test
+  void opsgenie_repeatIsSkippedAndDefaultRepoIsUsed() {
+    properties.getGit().setRepoUrl("https://github.com/acme/default.git");
+    byte[] body = bytes(OpsgenieParserTest.CREATED);
+    service.handleOpsgenie("Bearer " + OG_TOKEN, body);
+
+    WebhookResult repeat = service.handleOpsgenie("Bearer " + OG_TOKEN, body);
+
+    assertThat(repeat.status()).isEqualTo(200);
+    assertThat(repeat.body()).containsEntry("status", "duplicate");
+    verify(rcaService, times(1))
+        .analyze(
+            argThat((RcaRequest r) -> "https://github.com/acme/default.git".equals(r.repoPath())),
+            eq("opsgenie"));
+  }
+
+  @Test
+  void opsgenie_badTokenOtherActionsAndMalformed() {
+    byte[] body = bytes(OpsgenieParserTest.CREATED);
+    WebhookResult wrong = service.handleOpsgenie("Bearer nope", body);
+    assertThat(wrong.status()).isEqualTo(401);
+    assertThat(wrong.body()).containsEntry("code", "BadToken");
+    assertThat(service.handleOpsgenie(null, body).status()).isEqualTo(401);
+    assertThat(service.handleOpsgenie(OG_TOKEN, body).status()).isEqualTo(401);
+    assertThat(count("opsgenie", "bad_token")).isEqualTo(3);
+
+    byte[] closed = bytes(OpsgenieParserTest.CREATED.replace("\"Create\"", "\"Close\""));
+    WebhookResult ignored = service.handleOpsgenie("Bearer " + OG_TOKEN, closed);
+    assertThat(ignored.status()).isEqualTo(200);
+    assertThat(ignored.body()).containsEntry("status", "ignored");
+
+    byte[] bad = bytes("{oops");
+    assertThat(service.handleOpsgenie("Bearer " + OG_TOKEN, bad).status()).isEqualTo(400);
+    verifyNoInteractions(rcaService);
+  }
+
+  @Test
+  void opsgenie_withoutTokenIsDisabledAndOversizedIsRejected() {
+    assertThat(service.rejectOversizedOpsgenie().status()).isEqualTo(413);
+    properties.getAlerts().getOpsgenie().setToken("");
+    assertThat(service.handleOpsgenie("Bearer ", bytes("{}")).status()).isEqualTo(404);
+    assertThat(service.rejectOversizedOpsgenie().status()).isEqualTo(404);
   }
 
   /** A clock the tests can move forward. */
