@@ -14,6 +14,7 @@
 
 ### Added
 
+- `GET /api/v1/rca/analyses/export` downloads saved analyses as CSV (the list's filters plus `days`, up to 10000 rows) for spreadsheets and incident reviews; fields that a spreadsheet would run as a formula get a leading `'`
 - Weekly incident digest to Slack on `SLACK_DIGEST_CRON` (counts by severity and source, incidents that keep coming back, files that keep coming up); preview it at `GET /api/v1/rca/analyses/digest`
 - Web app: suspect commits, with why each is a suspect, under "Suspect changes" in the chat's result card (and its Markdown copy) and in Past analyses; the chat API's `rca` card carries them as `suspects` (bundled frontend not rebuilt yet)
 - `POST /api/v1/rca/analyses/{id}/postmortem/issue` opens a saved analysis's postmortem draft as a GitHub issue and remembers it per repository (`postmortemIssues` on the analysis), so asking again returns the same issue; the caller's `X-GitHub-Token` can target any repository, the service's `GITHUB_TOKEN` only the analysis's own repository or `GIT_REPO_URL`

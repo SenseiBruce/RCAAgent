@@ -14,6 +14,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
@@ -45,6 +47,12 @@ public class AnalysisHistoryService {
 
   /** Largest page a search returns. */
   public static final int MAX_LIMIT = 100;
+
+  /** Most analyses in one export. */
+  public static final int MAX_EXPORT = 10_000;
+
+  /** Longest look-back of an export, in days. */
+  static final int MAX_EXPORT_DAYS = 3650;
 
   /** Most similar analyses returned for one analysis. */
   public static final int MAX_SIMILAR = 20;
@@ -285,6 +293,36 @@ public class AnalysisHistoryService {
   public IncidentTrends trends(int days, ZoneId zone) {
     return TrendCalculator.compute(
         snapshot(), clock.instant(), days, zone, AnalysisHistoryService::textOf);
+  }
+
+  /**
+   * Lists saved analyses in full for an export, newest first, with the same filters as {@link
+   * #search(String, String, String, int)}.
+   *
+   * @param query optional text to find in the issue description or root cause (case-insensitive)
+   * @param severity optional severity to match (case-insensitive)
+   * @param feedback optional review filter, as in {@code search}
+   * @param days optional: only analyses saved in the last this many days (1 to 3650)
+   * @param limit most analyses, clamped to 1..{@value #MAX_EXPORT}
+   * @return matching analyses, newest first
+   * @throws IllegalArgumentException when {@code feedback} is not a known filter, or {@code days}
+   *     is out of range
+   */
+  public List<AnalysisRecord> export(
+      String query, String severity, String feedback, Integer days, int limit) {
+    if (days != null && (days < 1 || days > MAX_EXPORT_DAYS)) {
+      throw new IllegalArgumentException("days must be between 1 and " + MAX_EXPORT_DAYS);
+    }
+    Instant since = days == null ? null : clock.instant().minus(Duration.ofDays(days));
+    String needle = query == null || query.isBlank() ? null : query.toLowerCase(Locale.ROOT);
+    Predicate<AnalysisRecord> feedbackFilter = feedbackFilter(feedback);
+    return snapshot().reversed().stream()
+        .filter(r -> since == null || (r.createdAt() != null && !r.createdAt().isBefore(since)))
+        .filter(r -> severity == null || severity.isBlank() || matchesSeverity(r, severity))
+        .filter(r -> needle == null || matchesText(r, needle))
+        .filter(feedbackFilter)
+        .limit(Math.clamp(limit, 1, MAX_EXPORT))
+        .toList();
   }
 
   /**

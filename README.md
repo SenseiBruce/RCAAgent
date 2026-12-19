@@ -132,6 +132,7 @@ Machine-readable schema: [docs/openapi.yaml](docs/openapi.yaml). Request bodies 
 | `POST` | `/api/v1/rca/analyze` | Root cause analysis (`issueDescription` required) |
 | `GET` | `/api/v1/rca/analyses` | Saved analyses, newest first (`q`, `severity`, `feedback`, `limit`) |
 | `GET` | `/api/v1/rca/analyses/stats` | How many analyses were reviewed and how many were right |
+| `GET` | `/api/v1/rca/analyses/export` | Saved analyses as a CSV file (`q`, `severity`, `feedback`, `days`, `limit` up to 10000, default 1000) |
 | `GET` | `/api/v1/rca/analyses/digest` | The weekly incident digest posted to Slack, as text (`days`, default 7; `tz`) |
 | `GET` | `/api/v1/rca/analyses/trends` | Incidents per day, severity and source, files that keep coming up, and incidents that keep coming back (`days`, default 14; `tz`, default UTC) |
 | `GET` | `/api/v1/rca/analyses/{id}` | One saved analysis in full |
@@ -212,6 +213,15 @@ curl -s http://localhost:8080/api/v1/rca/analyses/stats
 ```
 
 `accuracy` counts a partly correct analysis as half right, and is `null` until something is reviewed. Wrong analyses with a note are good candidates for new evaluation cases.
+
+To take analyses into a spreadsheet or an incident review, export them as CSV, newest first, with the same filters as the list plus `days` (only analyses saved in the last that many days):
+
+```bash
+curl -s -OJ 'http://localhost:8080/api/v1/rca/analyses/export?days=30&severity=HIGH'
+# saves rca-analyses-<today>.csv
+```
+
+Columns: `id`, `created_at`, `source`, `severity`, `issue`, `root_cause`, `repo`, `branch`, `recommendations` (one per line), `suspect_commits` (short hashes), `review`, `review_note`, `reviewed_at` and `postmortem_issues` (issue links). A field that a spreadsheet would read as a formula, such as an alert title starting with `=`, gets a leading `'`.
 
 ### Similar past incidents
 
