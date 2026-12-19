@@ -2,6 +2,9 @@ package com.rca.agent.history;
 
 import com.rca.agent.model.RcaResponse;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
 
 /**
  * One saved analysis. Raw log content is never stored, only the request's description and repo.
@@ -14,6 +17,7 @@ import java.time.Instant;
  * @param branch the branch from the request, if any
  * @param result the full analysis result
  * @param feedback the latest review of this analysis, or {@code null} when nobody has reviewed it
+ * @param postmortemIssues the GitHub issues its postmortem draft was opened as, one per repository
  */
 public record AnalysisRecord(
     String id,
@@ -23,7 +27,26 @@ public record AnalysisRecord(
     String repoPath,
     String branch,
     RcaResponse result,
-    AnalysisFeedback feedback) {
+    AnalysisFeedback feedback,
+    List<PostmortemIssue> postmortemIssues) {
+
+  /** Normalizes a missing issue list, as in analyses saved before it existed, to empty. */
+  public AnalysisRecord {
+    postmortemIssues = postmortemIssues == null ? List.of() : List.copyOf(postmortemIssues);
+  }
+
+  /** Creates a record whose postmortem has not been opened as an issue. */
+  public AnalysisRecord(
+      String id,
+      String source,
+      Instant createdAt,
+      String issueDescription,
+      String repoPath,
+      String branch,
+      RcaResponse result,
+      AnalysisFeedback feedback) {
+    this(id, source, createdAt, issueDescription, repoPath, branch, result, feedback, null);
+  }
 
   /** Creates a record that has not been reviewed yet. */
   public AnalysisRecord(
@@ -45,6 +68,39 @@ public record AnalysisRecord(
    */
   public AnalysisRecord withFeedback(AnalysisFeedback newFeedback) {
     return new AnalysisRecord(
-        id, source, createdAt, issueDescription, repoPath, branch, result, newFeedback);
+        id,
+        source,
+        createdAt,
+        issueDescription,
+        repoPath,
+        branch,
+        result,
+        newFeedback,
+        postmortemIssues);
+  }
+
+  /**
+   * Finds the issue this analysis's postmortem was opened as in a repository.
+   *
+   * @param repo {@code owner/name}, compared without regard to case
+   * @return the issue, if there is one
+   */
+  public Optional<PostmortemIssue> postmortemIssueIn(String repo) {
+    return postmortemIssues.stream().filter(i -> i.repo().equalsIgnoreCase(repo)).findFirst();
+  }
+
+  /**
+   * Returns a copy of this record with the given postmortem issue added, replacing any earlier one
+   * in the same repository.
+   *
+   * @param issue the issue its postmortem was opened as
+   * @return a copy carrying {@code issue}
+   */
+  public AnalysisRecord withPostmortemIssue(PostmortemIssue issue) {
+    List<PostmortemIssue> issues = new ArrayList<>(postmortemIssues);
+    issues.removeIf(i -> i.repo().equalsIgnoreCase(issue.repo()));
+    issues.add(issue);
+    return new AnalysisRecord(
+        id, source, createdAt, issueDescription, repoPath, branch, result, feedback, issues);
   }
 }

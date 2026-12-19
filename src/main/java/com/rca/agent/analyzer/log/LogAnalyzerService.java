@@ -4,6 +4,7 @@ import com.rca.agent.config.RcaProperties;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import org.slf4j.Logger;
@@ -22,6 +23,12 @@ public class LogAnalyzerService {
   private static final Logger log = LoggerFactory.getLogger(LogAnalyzerService.class);
   private static final Set<String> ERROR_LEVELS =
       Set.of("ERROR", "FATAL", "CRITICAL", "WARN", "WARNING");
+
+  /** Frames kept from the top of each part of a stack trace in the prompt. */
+  static final int TRACE_HEAD = 8;
+
+  /** Frames kept from the bottom of each part of a stack trace in the prompt. */
+  static final int TRACE_TAIL = 4;
 
   private final List<LogParser> parsers;
   private final RcaProperties properties;
@@ -100,9 +107,49 @@ public class LogAnalyzerService {
                     .append("] ")
                     .append(e.level())
                     .append(" - ")
-                    .append(e.message())
+                    .append(condenseTrace(e.message()))
                     .append("\n"));
     return sb.toString();
+  }
+
+  /**
+   * Shortens the stack trace in a log message for the prompt. The message's first line and every
+   * exception and {@code Caused by:} line are kept; within each part of the trace, the first
+   * {@value #TRACE_HEAD} and last {@value #TRACE_TAIL} frames are kept and the ones between are
+   * counted.
+   *
+   * @param message a log message, possibly with its stack trace on the following lines
+   * @return the message with long runs of frames shortened
+   */
+  static String condenseTrace(String message) {
+    String[] lines = message.split("\n", -1);
+    if (lines.length <= 1 + TRACE_HEAD + TRACE_TAIL) return message;
+    StringBuilder sb = new StringBuilder(lines[0]);
+    List<String> frames = new ArrayList<>();
+    for (int i = 1; i < lines.length; i++) {
+      if (PlainTextLogParser.startsTracePart(lines[i])) {
+        appendFrames(sb, frames);
+        sb.append('\n').append(lines[i]);
+      } else {
+        frames.add(lines[i]);
+      }
+    }
+    appendFrames(sb, frames);
+    return sb.toString();
+  }
+
+  private static void appendFrames(StringBuilder sb, List<String> frames) {
+    int omitted = frames.size() - TRACE_HEAD - TRACE_TAIL;
+    for (int i = 0; i < frames.size(); i++) {
+      if (omitted > 0 && i >= TRACE_HEAD && i < TRACE_HEAD + omitted) {
+        if (i == TRACE_HEAD) {
+          sb.append("\n    ... (").append(omitted).append(" frames left out)");
+        }
+        continue;
+      }
+      sb.append('\n').append(frames.get(i));
+    }
+    frames.clear();
   }
 
   private LogParser findParser(String content) {

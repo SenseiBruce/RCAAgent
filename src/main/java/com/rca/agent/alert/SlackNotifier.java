@@ -166,6 +166,16 @@ public class SlackNotifier {
     return post(text.toString());
   }
 
+  /**
+   * Posts a digest of recent incidents, already in Slack's text format.
+   *
+   * @param text the digest
+   * @return whether Slack accepted the post
+   */
+  public boolean notifyDigest(String text) {
+    return post(text);
+  }
+
   private boolean post(String text) {
     if (!isEnabled()) return false;
     try {

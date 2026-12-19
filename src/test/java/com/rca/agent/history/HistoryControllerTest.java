@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -29,6 +30,8 @@ class HistoryControllerTest {
   @Autowired private MockMvc mockMvc;
 
   @MockitoBean private AnalysisHistoryService history;
+
+  @MockitoBean private PostmortemIssueService issues;
 
   @Test
   void list_passesFiltersAndReturnsSummaries() throws Exception {
@@ -335,6 +338,82 @@ class HistoryControllerTest {
         .perform(get("/api/v1/rca/analyses/missing/postmortem"))
         .andExpect(status().isNotFound())
         .andExpect(jsonPath("$.code").value("AnalysisNotFound"));
+  }
+
+  @Test
+  void postmortemIssue_newIssue_returns201() throws Exception {
+    Instant at = Instant.parse("2026-12-13T09:00:00Z");
+    PostmortemIssue issue =
+        new PostmortemIssue("acme/shop", 7, "https://github.com/acme/shop/issues/7", at);
+    when(issues.open("id-1", "acme/shop", "tok"))
+        .thenReturn(Optional.of(new PostmortemIssueService.Outcome(issue, true)));
+
+    mockMvc
+        .perform(
+            post("/api/v1/rca/analyses/id-1/postmortem/issue")
+                .header("X-GitHub-Token", "tok")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"repo\":\"acme/shop\"}"))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.number").value(7))
+        .andExpect(jsonPath("$.url").value("https://github.com/acme/shop/issues/7"));
+  }
+
+  @Test
+  void postmortemIssue_existingIssueWithoutBody_returns200() throws Exception {
+    PostmortemIssue issue =
+        new PostmortemIssue("acme/shop", 7, "https://github.com/acme/shop/issues/7", Instant.now());
+    when(issues.open("id-1", null, null))
+        .thenReturn(Optional.of(new PostmortemIssueService.Outcome(issue, false)));
+
+    mockMvc
+        .perform(post("/api/v1/rca/analyses/id-1/postmortem/issue"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.repo").value("acme/shop"));
+  }
+
+  @Test
+  void postmortemIssue_errorsMapToStatuses() throws Exception {
+    when(issues.open(eq("missing"), any(), any())).thenReturn(Optional.empty());
+    mockMvc
+        .perform(post("/api/v1/rca/analyses/missing/postmortem/issue"))
+        .andExpect(status().isNotFound())
+        .andExpect(jsonPath("$.code").value("AnalysisNotFound"));
+
+    when(issues.open(eq("no-token"), any(), any()))
+        .thenThrow(
+            new PostmortemIssueException(PostmortemIssueException.Reason.NO_TOKEN, "need a token"));
+    mockMvc
+        .perform(post("/api/v1/rca/analyses/no-token/postmortem/issue"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("GitHubTokenMissing"));
+
+    when(issues.open(eq("other"), any(), any()))
+        .thenThrow(
+            new PostmortemIssueException(
+                PostmortemIssueException.Reason.REPOSITORY_NOT_ALLOWED, "own token needed"));
+    mockMvc
+        .perform(post("/api/v1/rca/analyses/other/postmortem/issue"))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.code").value("RepositoryNotAllowed"));
+
+    when(issues.open(eq("down"), any(), any()))
+        .thenThrow(
+            new PostmortemIssueException(PostmortemIssueException.Reason.GITHUB_ERROR, "refused"));
+    mockMvc
+        .perform(post("/api/v1/rca/analyses/down/postmortem/issue"))
+        .andExpect(status().isBadGateway())
+        .andExpect(jsonPath("$.code").value("GitHubError"));
+  }
+
+  @Test
+  void postmortemIssue_overlongRepo_isBadRequest() throws Exception {
+    mockMvc
+        .perform(
+            post("/api/v1/rca/analyses/id-1/postmortem/issue")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"repo\":\"" + "a".repeat(301) + "\"}"))
+        .andExpect(status().isBadRequest());
   }
 
   @Test

@@ -112,6 +112,30 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/FeedbackStats"
+  /api/v1/rca/analyses/digest:
+    get:
+      summary: The incident digest that SLACK_DIGEST_CRON posts to Slack, in Slack's text format
+      parameters:
+        - in: query
+          name: days
+          description: Days to cover, today included (1 to 90)
+          schema:
+            type: integer
+            default: 7
+        - in: query
+          name: tz
+          description: Time zone the days are counted in; SLACK_DIGEST_ZONE by default
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The digest
+          content:
+            text/plain:
+              schema:
+                type: string
+        "400":
+          description: Unknown time zone or non-numeric days
   /api/v1/rca/analyses/trends:
     get:
       summary: Incident trends, hot files and recurring incidents
@@ -220,6 +244,58 @@ paths:
                 type: string
         "404":
           description: Unknown id
+  /api/v1/rca/analyses/{id}/postmortem/issue:
+    post:
+      summary: Open the postmortem draft as a GitHub issue
+      description: >-
+        Opens the draft (cut to 60000 characters if longer) as an issue titled "Postmortem: <issue>".
+        With X-GitHub-Token the issue can go to any repository that token can write to; without it,
+        GITHUB_TOKEN is used and only the analysis's repository or GIT_REPO_URL is allowed. The issue
+        is saved with the analysis (one per repository), and asking again for the same repository
+        returns it instead of opening another.
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - in: header
+          name: X-GitHub-Token
+          required: false
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                repo:
+                  type: string
+                  maxLength: 300
+                  description: owner/name or a GitHub repository URL; the analysis's repository when left out
+      responses:
+        "201":
+          description: Issue opened
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PostmortemIssue"
+        "200":
+          description: The issue this analysis was already opened as in that repository
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PostmortemIssue"
+        "400":
+          description: No token, or no GitHub repository (GitHubTokenMissing, RepositoryMissing)
+        "403":
+          description: GITHUB_TOKEN may not open issues in that repository; send X-GitHub-Token (RepositoryNotAllowed)
+        "404":
+          description: Unknown id
+        "502":
+          description: GitHub refused or could not be reached (GitHubError)
   /api/v1/rca/analyses/{id}/feedback:
     parameters:
       - in: path
@@ -350,6 +426,119 @@ paths:
           description: Empty or malformed body
         "401":
           description: Bearer token does not match
+        "404":
+          description: Webhook not enabled
+        "413":
+          description: Body too large
+        "503":
+          description: Too many alerts queued; retry later
+  /api/v1/rca/webhooks/pagerduty:
+    post:
+      summary: PagerDuty v3 webhook
+      description: incident.triggered and incident.reopened start an analysis in the background; other events are ignored and pagey.ping answers pong. Off until PAGERDUTY_WEBHOOK_SECRET is set.
+      parameters:
+        - in: header
+          name: X-PagerDuty-Signature
+          description: "One or more comma-separated v1=<hex HMAC-SHA256 of the body with the subscription secret>"
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "202":
+          description: Analysis queued
+        "200":
+          description: Ping, an event that doesn't start an analysis, or a repeat of a recent alert (`status` is `duplicate`)
+        "400":
+          description: Empty or malformed body
+        "401":
+          description: Signature does not match
+        "404":
+          description: Webhook not enabled
+        "413":
+          description: Body too large
+        "503":
+          description: Too many alerts queued; retry later
+  /api/v1/rca/webhooks/opsgenie:
+    post:
+      summary: Opsgenie webhook integration
+      description: The Create action starts an analysis in the background; other actions (acknowledge, close, notes) are ignored. Off until OPSGENIE_WEBHOOK_TOKEN is set; add it to the integration as a custom header.
+      parameters:
+        - in: header
+          name: Authorization
+          description: "Bearer <OPSGENIE_WEBHOOK_TOKEN>"
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "202":
+          description: Analysis queued
+        "200":
+          description: An action that doesn't start an analysis, or a repeat of a recent alert (`status` is `duplicate`)
+        "400":
+          description: Empty or malformed body
+        "401":
+          description: Bearer token does not match
+        "404":
+          description: Webhook not enabled
+        "413":
+          description: Body too large
+        "503":
+          description: Too many alerts queued; retry later
+  /api/v1/rca/webhooks/generic:
+    post:
+      summary: Generic JSON alert webhook
+      description: A plain JSON alert from any tool starts an analysis in the background. Off until GENERIC_WEBHOOK_SECRET is set; send either X-RCA-Signature or the secret as a bearer token.
+      parameters:
+        - in: header
+          name: X-RCA-Signature
+          description: "sha256=<hex HMAC-SHA256 of the body with GENERIC_WEBHOOK_SECRET>"
+          schema:
+            type: string
+        - in: header
+          name: Authorization
+          description: "Bearer <GENERIC_WEBHOOK_SECRET>, for senders that can't sign"
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title]
+              properties:
+                title: { type: string }
+                description: { type: string }
+                severity: { type: string, description: "critical, high, warning, low, info…" }
+                service: { type: string }
+                logs:
+                  description: Log text, or an array of log lines (up to 500 are used)
+                  oneOf:
+                    - type: string
+                    - type: array
+                      items: { type: string }
+                repo: { type: string, description: Repository to analyze; GENERIC_REPO_URL when left out }
+                branch: { type: string }
+                startedAt: { type: string, format: date-time }
+                url: { type: string, description: Link back to the alert (http or https) }
+                id: { type: string, description: Alerts with the same id are repeats }
+      responses:
+        "202":
+          description: Analysis queued
+        "200":
+          description: A repeat of a recent alert (`status` is `duplicate`)
+        "400":
+          description: Empty or malformed body, or no title (MissingTitle)
+        "401":
+          description: Neither the signature nor the bearer token matches
         "404":
           description: Webhook not enabled
         "413":
@@ -619,6 +808,24 @@ components:
           allOf:
             - $ref: "#/components/schemas/AnalysisFeedback"
           nullable: true
+        postmortemIssues:
+          type: array
+          description: GitHub issues its postmortem draft was opened as, one per repository
+          items:
+            $ref: "#/components/schemas/PostmortemIssue"
+    PostmortemIssue:
+      type: object
+      properties:
+        repo:
+          type: string
+          description: owner/name
+        number:
+          type: integer
+        url:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
     SimilarAnalysis:
       type: object
       properties:

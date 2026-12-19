@@ -35,7 +35,8 @@ public record ChatResponse(
       List<String> evidence,
       List<Snippet> snippets,
       List<String> recommendations,
-      List<CommitRef> commits) {
+      List<CommitRef> commits,
+      List<SuspectRef> suspects) {
 
     public static RcaCard from(RcaResponse response) {
       List<Snippet> snippets =
@@ -51,17 +52,26 @@ public record ChatResponse(
                   .limit(5)
                   .map(c -> new CommitRef(c.commitId(), c.author(), c.message()))
                   .toList();
+      List<SuspectRef> suspects =
+          response.suspectCommits().stream()
+              .map(c -> new SuspectRef(c.commitId(), c.author(), c.message(), c.reasons()))
+              .toList();
       return new RcaCard(
           response.rootCause(),
           response.severity(),
           response.evidenceFromLogs() == null ? List.of() : response.evidenceFromLogs(),
           snippets,
           response.recommendations() == null ? List.of() : response.recommendations(),
-          commits);
+          commits,
+          suspects);
     }
 
     public record Snippet(String filePath, int lineNumber, String snippet) {}
 
     public record CommitRef(String commitId, String author, String message) {}
+
+    /** A commit that most likely caused the issue, with why it is a suspect. */
+    public record SuspectRef(
+        String commitId, String author, String message, List<String> reasons) {}
   }
 }

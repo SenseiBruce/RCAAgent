@@ -269,6 +269,26 @@ public class AnalysisHistoryService {
   }
 
   /**
+   * Records the GitHub issue an analysis's postmortem was opened as.
+   *
+   * @param id the analysis id
+   * @param issue the issue
+   * @return the updated analysis, or empty when the id is unknown
+   */
+  public Optional<AnalysisRecord> recordPostmortemIssue(String id, PostmortemIssue issue) {
+    if (id == null) return Optional.empty();
+    synchronized (records) {
+      AnalysisRecord current = records.get(id);
+      if (current == null) return Optional.empty();
+      AnalysisRecord updated = current.withPostmortemIssue(issue);
+      records.put(id, updated);
+      write(updated);
+      log.info("Analysis {} postmortem opened as {}#{}", id, issue.repo(), issue.number());
+      return Optional.of(updated);
+    }
+  }
+
+  /**
    * Counts how saved analyses have been reviewed.
    *
    * @return review counts and accuracy

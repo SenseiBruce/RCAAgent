@@ -175,7 +175,15 @@ describe('App chat UI', () => {
             { filePath: 'AuthService.java', lineNumber: 42, snippet: 'user.getName();' }
           ],
           recommendations: ['Add null check before access'],
-          commits: [{ commitId: 'abc12345', author: 'dev', message: 'auth refactor' }]
+          commits: [{ commitId: 'abc12345', author: 'dev', message: 'auth refactor' }],
+          suspects: [
+            {
+              commitId: 'abc12345',
+              author: 'dev',
+              message: 'auth refactor',
+              reasons: ['last changed the lines around AuthService.java:42']
+            }
+          ]
         }
       })
     )
@@ -191,6 +199,10 @@ describe('App chat UI', () => {
     expect(screen.getByText('AuthService.java:42')).toBeInTheDocument()
     expect(screen.getByLabelText('Copy RCA as Markdown')).toBeInTheDocument()
     expect(screen.getByLabelText('Copy RCA as JSON')).toBeInTheDocument()
+    expect(screen.getByText('Suspect changes')).toBeInTheDocument()
+    expect(
+      screen.getByText('last changed the lines around AuthService.java:42')
+    ).toBeInTheDocument()
   })
 
   it('opens and closes the past analyses panel from the header', async () => {

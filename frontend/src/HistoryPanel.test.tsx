@@ -132,6 +132,52 @@ describe('HistoryPanel', () => {
     expect(detail).not.toHaveTextContent(token)
   })
 
+  it('shows the suspect changes of a saved analysis', async () => {
+    const user = userEvent.setup()
+    const withSuspects = {
+      ...RECORD,
+      result: {
+        ...RECORD.result,
+        suspectCommits: [
+          {
+            commitId: 'deadbee1',
+            author: 'dev',
+            message: 'Refactor login',
+            timestamp: '2026-12-13T09:00:00Z',
+            reasons: ['last changed the lines around AuthService.java:42', 'changed AuthService.java']
+          }
+        ]
+      }
+    }
+    vi.mocked(fetch).mockImplementation((url) =>
+      Promise.resolve(
+        String(url).startsWith('/api/v1/rca/analyses/')
+          ? jsonResponse(withSuspects)
+          : jsonResponse([SUMMARY])
+      )
+    )
+    render(<HistoryPanel onClose={() => {}} />)
+
+    await user.click(await screen.findByText('Login fails with NPE'))
+    const detail = await screen.findByTestId('history-detail')
+    expect(detail).toHaveTextContent('Suspect changes')
+    expect(detail).toHaveTextContent('deadbee1 Refactor login (dev)')
+    expect(
+      screen.getByText(
+        'last changed the lines around AuthService.java:42; changed AuthService.java'
+      )
+    ).toBeInTheDocument()
+  })
+
+  it('leaves out suspect changes when an analysis has none', async () => {
+    const user = userEvent.setup()
+    render(<HistoryPanel onClose={() => {}} />)
+
+    await user.click(await screen.findByText('Login fails with NPE'))
+    const detail = await screen.findByTestId('history-detail')
+    expect(detail).not.toHaveTextContent('Suspect changes')
+  })
+
   describe('reviews, similar incidents and postmortems', () => {
     const REVIEWED = {
       ...RECORD,

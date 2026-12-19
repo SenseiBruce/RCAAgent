@@ -48,8 +48,9 @@ public class CodeContextService {
     Set<String> seen = new HashSet<>();
     List<FileReference> refs = new ArrayList<>();
 
-    for (LogEntry entry : entries) {
-      String message = entry.message();
+    // Line by line, so a stack trace kept in one entry gives its references in frame order.
+    List<String> lines = entries.stream().flatMap(entry -> entry.message().lines()).toList();
+    for (String message : lines) {
       for (Pattern pattern : FILE_LINE_PATTERNS) {
         Matcher matcher = pattern.matcher(message);
         while (matcher.find()) {

@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- Plain-text logs keep stack traces with the line that logged them: exception lines and frames used to become separate INFO entries stamped with the current time, so the prompt left them out and the time window stretched to now; Logback, Log4j and Python layouts (comma millis, offsets, level after a thread or logger) and level-first lines now parse, JSON stack trace fields are added to the message, and long traces are shortened in the prompt
 - Blame of error locations now works for files named only by their name, as in Java stack traces; they are looked up in the repository first
 - Chat no longer stores GitHub PATs in history or sends them to the LLM
 - Chat auto-fix now reuses the last RCA recommendations and code snippets
@@ -14,6 +15,12 @@
 ### Added
 
 - `RCA_HISTORY_MAX_AGE` deletes saved analyses older than a set age (on startup, on save and hourly), and `DELETE /api/v1/rca/analyses/{id}` deletes one analysis
+- Weekly incident digest to Slack on `SLACK_DIGEST_CRON` (counts by severity and source, incidents that keep coming back, files that keep coming up); preview it at `GET /api/v1/rca/analyses/digest`
+- Web app: suspect commits, with why each is a suspect, under "Suspect changes" in the chat's result card (and its Markdown copy) and in Past analyses; the chat API's `rca` card carries them as `suspects` (bundled frontend not rebuilt yet)
+- `POST /api/v1/rca/analyses/{id}/postmortem/issue` opens a saved analysis's postmortem draft as a GitHub issue and remembers it per repository (`postmortemIssues` on the analysis), so asking again returns the same issue; the caller's `X-GitHub-Token` can target any repository, the service's `GITHUB_TOKEN` only the analysis's own repository or `GIT_REPO_URL`
+- Opsgenie webhook (`/api/v1/rca/webhooks/opsgenie`, `OPSGENIE_WEBHOOK_TOKEN` as a bearer token in a custom header): each newly created alert starts an analysis of `OPSGENIE_REPO_URL`, with the alert as a log line followed by its description; repeats of the same alert are skipped
+- Generic JSON alert webhook (`/api/v1/rca/webhooks/generic`, `GENERIC_WEBHOOK_SECRET` as an HMAC signature or a bearer token) for tools without a webhook of their own, such as Datadog or Grafana: `title` plus optional `description`, `severity`, `service`, `logs`, `repo`, `branch`, `startedAt`, `url` and `id` (repeats with the same `id` are skipped)
+- PagerDuty v3 webhook (`/api/v1/rca/webhooks/pagerduty`, signed with `PAGERDUTY_WEBHOOK_SECRET`): each triggered or reopened incident starts an analysis of `PAGERDUTY_REPO_URL`, with the incident as a log line; repeats are skipped, the test ping answers 200, and a rotated secret's second signature is accepted
 - `suspectCommits` in each analysis: up to 3 commits from the time window that last changed the error lines or changed the files in the errors, with reasons; also in the prompt, the chat and postmortem drafts
 - Evaluation runs are kept (`RCA_EVAL_RESULTS_DIR` keeps them on disk) and compared with the previous run: cases that newly fail or pass and the biggest score drops; `GET /api/v1/rca/eval/runs` and `GET /api/v1/rca/eval/runs/{id}`
 - A GitHub Actions run link pasted into the chat is analyzed straight away, without a round trip through the model
