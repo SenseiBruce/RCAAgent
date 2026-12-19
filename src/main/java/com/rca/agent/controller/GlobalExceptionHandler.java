@@ -7,12 +7,14 @@ import com.rca.agent.eval.EvalRunningException;
 import com.rca.agent.eval.UnknownEvalCaseException;
 import com.rca.agent.fix.AutoFixException;
 import com.rca.agent.history.AnalysisNotFoundException;
+import com.rca.agent.history.DeleteNotAllowedException;
 import com.rca.agent.history.PostmortemIssueException;
 import com.rca.agent.service.RcaException;
 import java.time.Instant;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -135,6 +137,17 @@ public class GlobalExceptionHandler {
   public ResponseEntity<Map<String, Object>> handleAnalysisNotFound(AnalysisNotFoundException ex) {
     return ResponseEntity.status(HttpStatus.NOT_FOUND)
         .body(errorBody(ex.getMessage(), "AnalysisNotFound"));
+  }
+
+  @ExceptionHandler(DeleteNotAllowedException.class)
+  public ResponseEntity<Map<String, Object>> handleDeleteNotAllowed(DeleteNotAllowedException ex) {
+    if (ex.reason() == DeleteNotAllowedException.Reason.DISABLED) {
+      return ResponseEntity.status(HttpStatus.FORBIDDEN)
+          .body(errorBody(ex.getMessage(), "DeleteDisabled"));
+    }
+    return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+        .header(HttpHeaders.WWW_AUTHENTICATE, "Bearer")
+        .body(errorBody(ex.getMessage(), "Unauthorized"));
   }
 
   @ExceptionHandler(EvalDisabledException.class)
