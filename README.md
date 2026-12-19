@@ -97,6 +97,7 @@ See [`.env.example`](.env.example) for every environment variable. Common values
 | `OPENAI_API_KEY` | OpenAI key | empty |
 | `AWS_REGION` | Bedrock region | `us-east-1` |
 | `GITHUB_TOKEN` | Optional; needed only for auto-fix PRs | empty |
+| `RCA_REDACT_SECRETS` | Mask API keys, tokens, passwords, private keys and URL credentials in logs and the issue description before they are sent to the LLM | `true` |
 | `RCA_HISTORY_ENABLED` | Save each analysis so it can be listed and reopened | `true` |
 | `RCA_HISTORY_DIR` | Directory for saved analyses (one JSON file each); blank keeps them in memory only | empty |
 | `RCA_HISTORY_MAX_ENTRIES` | Oldest analyses are dropped past this count | `500` |
@@ -186,6 +187,10 @@ In the web app's chat, paste the run's link into a message and it is analyzed st
 `logContent` can be JSON lines, CloudWatch output or plain text. In plain text, a line that starts with a timestamp starts a new entry, in the layouts of Logback, Log4j, Spring Boot, Python `logging` and similar: a space or `T` between date and time, a dot or comma before the fraction, `Z`, an offset or no zone (read as UTC), and the level right after the timestamp or after a thread or logger name. A line that starts with a level and no timestamp, such as Maven's `[ERROR] ...`, gets that level.
 
 Stack traces stay with the line that logged them, so the model sees an error together with its exception and frames, and the time window isn't stretched by trace lines that have no timestamp. Java traces (`at ...`, `Caused by:`, `... 12 more`) and Python tracebacks are recognized, also when every line carries a timestamp, as in GitHub Actions logs; a trace with no log line before it becomes an error entry of its own. In the prompt, long runs of frames are shortened to the first 8 and last 4 of each exception, and every `Caused by:` is kept. In JSON logs, a stack trace in `stack_trace`, `stackTrace`, `exc_info`, `exception`, `error.stack_trace` or `err.stack` is added to the message.
+
+### Secrets in logs
+
+Before log lines and the issue description go to the LLM provider, secrets in them are masked as `[REDACTED:<kind>]`, so the model still sees that a value was there: AWS access key ids, GitHub, Slack, OpenAI, Anthropic, Stripe and Google API keys, JWTs, `Bearer`/`Basic` credentials, PEM private keys, the user and password in URLs (`postgres://app:pw@db` becomes `postgres://[REDACTED:url-credentials]@db`), and values after keys such as `password`, `secret`, `token`, `api_key` or `X-Api-Key` (`password=hunter2`, `"api_key": "..."`). Values that hide nothing (`null`, `${DB_SECRET}`, `****`, a plain lowercase word as in `token: expired`) and names like `max_tokens` or `PasswordPolicy.java:31` are left alone. Source code and git history in the prompt are not masked. Set `RCA_REDACT_SECRETS=false` to send logs as they are.
 
 ### Analysis history
 

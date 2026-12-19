@@ -84,7 +84,8 @@ public class LogAnalyzerService {
   /**
    * Creates a text summary of log entries suitable for LLM context.
    *
-   * <p>Prioritizes error/warning entries. If none exist, includes up to 50 entries.
+   * <p>Prioritizes error/warning entries. If none exist, includes up to 50 entries. Secrets in the
+   * messages are masked unless {@code RCA_REDACT_SECRETS} is {@code false}.
    *
    * @param entries parsed log entries to summarize
    * @return formatted text summary with counts and error details
@@ -98,18 +99,43 @@ public class LogAnalyzerService {
     sb.append("Total entries: ").append(entries.size()).append("\n");
     sb.append("Errors/Warnings: ").append(errorCount).append("\n\n");
     sb.append("ERROR ENTRIES:\n");
-    toDisplay.stream()
-        .limit(100)
-        .forEach(
-            e ->
-                sb.append("[")
-                    .append(e.timestamp())
-                    .append("] ")
-                    .append(e.level())
-                    .append(" - ")
-                    .append(condenseTrace(e.message()))
-                    .append("\n"));
+    int masked = 0;
+    for (LogEntry e : toDisplay.stream().limit(100).toList()) {
+      SecretRedactor.Result message = redactIfEnabled(condenseTrace(e.message()));
+      masked += message.count();
+      sb.append("[")
+          .append(e.timestamp())
+          .append("] ")
+          .append(e.level())
+          .append(" - ")
+          .append(message.text())
+          .append("\n");
+    }
+    if (masked > 0) {
+      log.info("Masked {} secret(s) in the logs before sending them to the LLM", masked);
+    }
     return sb.toString();
+  }
+
+  /**
+   * Masks secrets in text that goes to the LLM, such as an issue description, unless {@code
+   * RCA_REDACT_SECRETS} is {@code false}.
+   *
+   * @param text the text, may be {@code null}
+   * @return the text with secrets masked
+   */
+  public String redactForLlm(String text) {
+    SecretRedactor.Result result = redactIfEnabled(text);
+    if (result.count() > 0) {
+      log.info("Masked {} secret(s) in the issue description", result.count());
+    }
+    return result.text();
+  }
+
+  private SecretRedactor.Result redactIfEnabled(String text) {
+    return properties.getLog().isRedactSecrets()
+        ? SecretRedactor.redact(text)
+        : new SecretRedactor.Result(text, 0);
   }
 
   /**
