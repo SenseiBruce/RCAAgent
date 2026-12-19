@@ -3,6 +3,8 @@ package com.rca.agent.history;
 import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -13,6 +15,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.rca.agent.config.RcaProperties;
 import com.rca.agent.model.RcaResponse;
 import java.time.Instant;
 import java.util.List;
@@ -32,6 +35,8 @@ class HistoryControllerTest {
   @MockitoBean private AnalysisHistoryService history;
 
   @MockitoBean private PostmortemIssueService issues;
+
+  @MockitoBean private RcaProperties properties;
 
   @Test
   void list_passesFiltersAndReturnsSummaries() throws Exception {
@@ -258,17 +263,80 @@ class HistoryControllerTest {
   }
 
   @Test
-  void deleteAnalysis_returns204() throws Exception {
+  void deleteAnalysis_withToken_returns204() throws Exception {
+    deleteToken("s3cret-token");
     when(history.remove("id-1")).thenReturn(true);
 
-    mockMvc.perform(delete("/api/v1/rca/analyses/id-1")).andExpect(status().isNoContent());
+    mockMvc
+        .perform(delete("/api/v1/rca/analyses/id-1").header("Authorization", "Bearer s3cret-token"))
+        .andExpect(status().isNoContent());
+    verify(history).remove("id-1");
   }
 
   @Test
-  void deleteAnalysis_unknownId_returns404() throws Exception {
+  void deleteAnalysis_withToken_unknownId_returns404() throws Exception {
+    deleteToken("s3cret-token");
     when(history.remove("missing")).thenReturn(false);
 
-    mockMvc.perform(delete("/api/v1/rca/analyses/missing")).andExpect(status().isNotFound());
+    mockMvc
+        .perform(
+            delete("/api/v1/rca/analyses/missing").header("Authorization", "Bearer s3cret-token"))
+        .andExpect(status().isNotFound());
+  }
+
+  @Test
+  void deleteAnalysis_withoutToken_returns401() throws Exception {
+    deleteToken("s3cret-token");
+
+    mockMvc
+        .perform(delete("/api/v1/rca/analyses/id-1"))
+        .andExpect(status().isUnauthorized())
+        .andExpect(header().string("WWW-Authenticate", "Bearer"))
+        .andExpect(jsonPath("$.code").value("Unauthorized"));
+    verify(history, never()).remove(any());
+  }
+
+  @Test
+  void deleteAnalysis_wrongToken_returns401() throws Exception {
+    deleteToken("s3cret-token");
+
+    mockMvc
+        .perform(delete("/api/v1/rca/analyses/id-1").header("Authorization", "Bearer guess"))
+        .andExpect(status().isUnauthorized());
+    mockMvc
+        .perform(delete("/api/v1/rca/analyses/id-1").header("Authorization", "s3cret-token"))
+        .andExpect(status().isUnauthorized());
+    verify(history, never()).remove(any());
+  }
+
+  @Test
+  void deleteAnalysis_tokenUnset_isDisabled() throws Exception {
+    deleteToken(null);
+
+    mockMvc
+        .perform(delete("/api/v1/rca/analyses/id-1"))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.code").value("DeleteDisabled"));
+    mockMvc
+        .perform(delete("/api/v1/rca/analyses/id-1").header("Authorization", "Bearer "))
+        .andExpect(status().isForbidden());
+    verify(history, never()).remove(any());
+  }
+
+  @Test
+  void deleteAnalysis_blankToken_isDisabled() throws Exception {
+    deleteToken("   ");
+
+    mockMvc
+        .perform(delete("/api/v1/rca/analyses/id-1").header("Authorization", "Bearer    "))
+        .andExpect(status().isForbidden());
+    verify(history, never()).remove(any());
+  }
+
+  private void deleteToken(String token) {
+    RcaProperties.HistoryProperties historyProperties = new RcaProperties.HistoryProperties();
+    historyProperties.setDeleteToken(token);
+    when(properties.getHistory()).thenReturn(historyProperties);
   }
 
   @Test

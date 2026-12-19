@@ -266,6 +266,7 @@ public class RcaProperties {
     private String dir;
     private int maxEntries = 500;
     private Duration maxAge = Duration.ZERO;
+    private String deleteToken;
     private boolean pastIncidentsInPrompt = true;
 
     public boolean isEnabled() {
@@ -300,6 +301,18 @@ public class RcaProperties {
 
     public void setMaxAge(Duration maxAge) {
       this.maxAge = maxAge;
+    }
+
+    /**
+     * Bearer token that {@code DELETE /api/v1/rca/analyses/{id}} requires; while blank, deleting a
+     * single analysis over the API is off.
+     */
+    public String getDeleteToken() {
+      return deleteToken;
+    }
+
+    public void setDeleteToken(String deleteToken) {
+      this.deleteToken = deleteToken;
     }
 
     /** Whether reviewed past analyses that look similar are added to new analyses' prompts. */
