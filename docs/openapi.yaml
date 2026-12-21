@@ -112,6 +112,49 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/FeedbackStats"
+  /api/v1/rca/analyses/export:
+    get:
+      summary: Saved analyses as a CSV file, newest first
+      parameters:
+        - in: query
+          name: q
+          schema:
+            type: string
+        - in: query
+          name: severity
+          schema:
+            type: string
+        - in: query
+          name: feedback
+          schema:
+            type: string
+            enum: [correct, partial, wrong, reviewed, none]
+        - in: query
+          name: days
+          description: Only analyses saved in the last this many days
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 3650
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 10000
+            default: 1000
+      responses:
+        "200":
+          description: >-
+            CSV with a header row (id, created_at, source, severity, issue, root_cause, repo,
+            branch, recommendations, suspect_commits, review, review_note, reviewed_at,
+            postmortem_issues), sent as an attachment
+          content:
+            text/csv:
+              schema:
+                type: string
+        "400":
+          description: Unknown feedback filter or days out of range
   /api/v1/rca/analyses/digest:
     get:
       summary: The incident digest that SLACK_DIGEST_CRON posts to Slack, in Slack's text format

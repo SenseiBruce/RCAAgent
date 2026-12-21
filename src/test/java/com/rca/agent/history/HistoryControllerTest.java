@@ -540,4 +540,45 @@ class HistoryControllerTest {
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.code").value("IllegalArgument"));
   }
+
+  @Test
+  void export_returnsCsvDownload() throws Exception {
+    AnalysisRecord record =
+        new AnalysisRecord(
+            "id-1",
+            "api",
+            Instant.parse("2026-12-18T09:30:00Z"),
+            "Login fails, users see 500",
+            null,
+            null,
+            new RcaResponse(
+                "Null user",
+                "HIGH",
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                Instant.parse("2026-12-18T09:30:00Z")));
+    when(history.export(null, "HIGH", null, 7, 1000)).thenReturn(List.of(record));
+    String row = "id-1,2026-12-18T09:30:00Z,api,HIGH,\"Login fails, users see 500\"";
+
+    mockMvc
+        .perform(get("/api/v1/rca/analyses/export").param("severity", "HIGH").param("days", "7"))
+        .andExpect(status().isOk())
+        .andExpect(content().contentTypeCompatibleWith("text/csv"))
+        .andExpect(header().string("Content-Disposition", containsString("rca-analyses-")))
+        .andExpect(content().string(containsString("id,created_at,source,severity")))
+        .andExpect(content().string(containsString(row)));
+  }
+
+  @Test
+  void export_badDays_isBadRequest() throws Exception {
+    when(history.export(null, null, null, 0, 1000))
+        .thenThrow(new IllegalArgumentException("days must be between 1 and 3650"));
+
+    mockMvc
+        .perform(get("/api/v1/rca/analyses/export").param("days", "0"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("IllegalArgument"));
+  }
 }

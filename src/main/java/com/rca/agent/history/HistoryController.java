@@ -32,6 +32,8 @@ import org.springframework.web.bind.annotation.RestController;
  *       {@code feedback} and {@code limit}
  *   <li>{@code GET /api/v1/rca/analyses/stats} — how many analyses were reviewed, and how many of
  *       those were right
+ *   <li>{@code GET /api/v1/rca/analyses/export} — saved analyses as a CSV file, with the list's
+ *       filters plus {@code days}
  *   <li>{@code GET /api/v1/rca/analyses/trends} — incidents per day and severity, files that keep
  *       coming up, and incidents that keep coming back, with optional {@code days} and {@code tz}
  *   <li>{@code GET /api/v1/rca/analyses/{id}} — one saved analysis in full
@@ -50,6 +52,7 @@ public class HistoryController {
 
   private static final MediaType MARKDOWN =
       new MediaType("text", "markdown", StandardCharsets.UTF_8);
+  private static final MediaType CSV = new MediaType("text", "csv", StandardCharsets.UTF_8);
   private static final int POSTMORTEM_SIMILAR = 3;
 
   private final AnalysisHistoryService history;
@@ -110,6 +113,32 @@ public class HistoryController {
       throw new IllegalArgumentException("Unknown time zone: " + tz);
     }
     return ResponseEntity.ok(history.trends(days, zone));
+  }
+
+  /**
+   * Exports saved analyses as a CSV file, newest first, for spreadsheets and incident reviews.
+   *
+   * @param q optional text to find in the issue description or root cause
+   * @param severity optional severity filter, such as {@code HIGH}
+   * @param feedback optional review filter, as for the list
+   * @param days optional: only analyses saved in the last this many days (1 to 3650)
+   * @param limit most rows (1 to 10000, default 1000)
+   * @return the CSV, as a download
+   */
+  @GetMapping("/export")
+  public ResponseEntity<String> export(
+      @RequestParam(required = false) String q,
+      @RequestParam(required = false) String severity,
+      @RequestParam(required = false) String feedback,
+      @RequestParam(required = false) Integer days,
+      @RequestParam(defaultValue = "1000") int limit) {
+    List<AnalysisRecord> records = history.export(q, severity, feedback, days, limit);
+    ContentDisposition disposition =
+        ContentDisposition.attachment().filename(AnalysisCsv.fileName()).build();
+    return ResponseEntity.ok()
+        .contentType(CSV)
+        .header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString())
+        .body(AnalysisCsv.render(records));
   }
 
   /**
