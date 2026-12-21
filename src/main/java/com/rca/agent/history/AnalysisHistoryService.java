@@ -14,11 +14,14 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -37,8 +40,9 @@ import org.springframework.stereotype.Service;
  * Keeps past analyses so they can be listed, searched and reopened.
  *
  * <p>Analyses are held in memory, newest last, up to {@code rca.history.max-entries}. When {@code
- * rca.history.dir} is set, each analysis is also written there as {@code <id>.json} and the
- * directory is read back on startup, so history survives restarts. Raw log content is never stored.
+ * rca.history.max-age} is set, older analyses are dropped too. When {@code rca.history.dir} is set,
+ * each analysis is also written there as {@code <id>.json} and the directory is read back on
+ * startup, so history survives restarts. Raw log content is never stored.
  */
 @Service
 public class AnalysisHistoryService {
@@ -72,6 +76,7 @@ public class AnalysisHistoryService {
   private final boolean enabled;
   private final boolean pastIncidentsInPrompt;
   private final int maxEntries;
+  private final Duration maxAge;
   private final Path dir;
   private final Clock clock;
   private final ObjectMapper mapper =
@@ -96,6 +101,8 @@ public class AnalysisHistoryService {
     this.enabled = props.isEnabled();
     this.pastIncidentsInPrompt = props.isPastIncidentsInPrompt();
     this.maxEntries = Math.max(1, props.getMaxEntries());
+    Duration age = props.getMaxAge();
+    this.maxAge = age == null || age.isNegative() || age.isZero() ? null : age;
     this.clock = clock;
     this.dir =
         props.getDir() == null || props.getDir().isBlank()
@@ -137,6 +144,7 @@ public class AnalysisHistoryService {
       records.put(id, record);
       write(record);
       trim();
+      dropExpired();
     }
     log.info("Saved analysis {} from {}", id, record.source());
     return saved;
@@ -163,6 +171,36 @@ public class AnalysisHistoryService {
     synchronized (records) {
       return Optional.ofNullable(records.get(id));
     }
+  }
+
+  /**
+   * Deletes a saved analysis, including its file when history is kept on disk.
+   *
+   * @param id the analysis id
+   * @return whether an analysis with that id was deleted
+   */
+  public boolean remove(String id) {
+    if (id == null) return false;
+    synchronized (records) {
+      if (records.remove(id) == null) return false;
+      delete(id);
+    }
+    log.info("Deleted analysis {}", id);
+    return true;
+  }
+
+  /**
+   * Deletes analyses older than {@code rca.history.max-age}. Does nothing when no age is set.
+   *
+   * @return how many analyses were deleted
+   */
+  public int pruneExpired() {
+    int removed;
+    synchronized (records) {
+      removed = dropExpired();
+    }
+    if (removed > 0) log.info("Deleted {} analyses older than {}", removed, maxAge);
+    return removed;
   }
 
   /**
@@ -488,6 +526,23 @@ public class AnalysisHistoryService {
     }
   }
 
+  /** Drops analyses older than the maximum age. Callers hold the {@code records} lock. */
+  private int dropExpired() {
+    if (maxAge == null) return 0;
+    Instant cutoff = clock.instant().minus(maxAge);
+    int removed = 0;
+    Iterator<AnalysisRecord> it = records.values().iterator();
+    while (it.hasNext()) {
+      AnalysisRecord r = it.next();
+      if (r.createdAt().isBefore(cutoff)) {
+        it.remove();
+        delete(r.id());
+        removed++;
+      }
+    }
+    return removed;
+  }
+
   private void write(AnalysisRecord record) {
     if (dir == null) return;
     try {
@@ -549,6 +604,8 @@ public class AnalysisHistoryService {
     synchronized (records) {
       loaded.forEach(r -> records.put(r.id(), r));
       trim();
+      int expired = dropExpired();
+      if (expired > 0) log.info("Deleted {} saved analyses older than {}", expired, maxAge);
     }
     log.info("Loaded {} saved analyses from {}", records.size(), dir);
   }
