@@ -15,6 +15,7 @@
 ### Added
 
 - Secrets in logs and the issue description (API keys, tokens, passwords, JWTs, private keys, credentials in URLs) are masked as `[REDACTED:<kind>]` before they are sent to the LLM or written to this service's log; `RCA_REDACT_SECRETS=false` turns it off
+- `RCA_HISTORY_MAX_AGE` deletes saved analyses older than a set age (on startup, on save and hourly), and `DELETE /api/v1/rca/analyses/{id}` deletes one analysis; it needs `RCA_HISTORY_DELETE_TOKEN` as a bearer token and is off while that is unset
 - Weekly incident digest to Slack on `SLACK_DIGEST_CRON` (counts by severity and source, incidents that keep coming back, files that keep coming up); preview it at `GET /api/v1/rca/analyses/digest`
 - Web app: suspect commits, with why each is a suspect, under "Suspect changes" in the chat's result card (and its Markdown copy) and in Past analyses; the chat API's `rca` card carries them as `suspects` (bundled frontend not rebuilt yet)
 - `POST /api/v1/rca/analyses/{id}/postmortem/issue` opens a saved analysis's postmortem draft as a GitHub issue and remembers it per repository (`postmortemIssues` on the analysis), so asking again returns the same issue; the caller's `X-GitHub-Token` can target any repository, the service's `GITHUB_TOKEN` only the analysis's own repository or `GIT_REPO_URL`

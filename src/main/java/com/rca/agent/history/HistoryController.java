@@ -1,5 +1,7 @@
 package com.rca.agent.history;
 
+import com.rca.agent.alert.WebhookSignatures;
+import com.rca.agent.config.RcaProperties;
 import jakarta.validation.Valid;
 import java.nio.charset.StandardCharsets;
 import java.time.DateTimeException;
@@ -33,6 +35,8 @@ import org.springframework.web.bind.annotation.RestController;
  *   <li>{@code GET /api/v1/rca/analyses/trends} — incidents per day and severity, files that keep
  *       coming up, and incidents that keep coming back, with optional {@code days} and {@code tz}
  *   <li>{@code GET /api/v1/rca/analyses/{id}} — one saved analysis in full
+ *   <li>{@code DELETE /api/v1/rca/analyses/{id}} — delete a saved analysis; needs {@code
+ *       Authorization: Bearer <RCA_HISTORY_DELETE_TOKEN>}, and is off while that token is unset
  *   <li>{@code GET /api/v1/rca/analyses/{id}/similar} — saved analyses that read like it
  *   <li>{@code GET /api/v1/rca/analyses/{id}/postmortem} — a Markdown postmortem draft
  *   <li>{@code POST /api/v1/rca/analyses/{id}/postmortem/issue} — open that draft as a GitHub issue
@@ -50,10 +54,13 @@ public class HistoryController {
 
   private final AnalysisHistoryService history;
   private final PostmortemIssueService issues;
+  private final RcaProperties properties;
 
-  public HistoryController(AnalysisHistoryService history, PostmortemIssueService issues) {
+  public HistoryController(
+      AnalysisHistoryService history, PostmortemIssueService issues, RcaProperties properties) {
     this.history = history;
     this.issues = issues;
+    this.properties = properties;
   }
 
   /**
@@ -114,6 +121,39 @@ public class HistoryController {
   @GetMapping("/{id}")
   public ResponseEntity<AnalysisRecord> get(@PathVariable String id) {
     return ResponseEntity.ok(history.find(id).orElseThrow(() -> new AnalysisNotFoundException(id)));
+  }
+
+  /**
+   * Deletes a saved analysis, for example one that holds something that shouldn't be kept. The
+   * token is checked before the id, so a caller without it can't learn which ids exist.
+   *
+   * @param id the analysis id
+   * @param authorization {@code Bearer <RCA_HISTORY_DELETE_TOKEN>}
+   * @return 204 once it is deleted
+   * @throws DeleteNotAllowedException when no delete token is configured (403), or the request
+   *     doesn't carry it (401)
+   */
+  @DeleteMapping("/{id}")
+  public ResponseEntity<Void> delete(
+      @PathVariable String id,
+      @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
+    checkDeleteToken(authorization);
+    if (!history.remove(id)) throw new AnalysisNotFoundException(id);
+    return ResponseEntity.noContent().build();
+  }
+
+  private void checkDeleteToken(String authorization) {
+    String token = properties.getHistory().getDeleteToken();
+    if (token == null || token.isBlank()) {
+      throw new DeleteNotAllowedException(
+          DeleteNotAllowedException.Reason.DISABLED,
+          "Deleting analyses is off; set RCA_HISTORY_DELETE_TOKEN to turn it on");
+    }
+    if (!WebhookSignatures.verifyBearer(token.trim(), authorization)) {
+      throw new DeleteNotAllowedException(
+          DeleteNotAllowedException.Reason.UNAUTHORIZED,
+          "Send the delete token as Authorization: Bearer <token>");
+    }
   }
 
   /**
