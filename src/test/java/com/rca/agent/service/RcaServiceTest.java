@@ -66,6 +66,25 @@ class RcaServiceTest {
             history,
             new SimpleMeterRegistry());
     lenient().when(promptService.renderRcaPrompt(any())).thenReturn("rendered prompt");
+    lenient().when(logAnalyzer.redactForLlm(any())).thenAnswer(i -> i.getArgument(0));
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void analyze_promptGetsTheMaskedIssueDescription() {
+    RcaRequest request =
+        new RcaRequest("Login fails, password=hunter2", null, null, null, null, null);
+    when(logAnalyzer.redactForLlm("Login fails, password=hunter2"))
+        .thenReturn("Login fails, password=[REDACTED:secret]");
+    when(llmProvider.analyze(anyString())).thenReturn("{\"rootCause\":\"x\",\"severity\":\"LOW\"}");
+    when(llmProvider.name()).thenReturn("test");
+
+    rcaService.analyzeWithoutSaving(request);
+
+    ArgumentCaptor<Map<String, String>> vars = ArgumentCaptor.forClass(Map.class);
+    verify(promptService).renderRcaPrompt(vars.capture());
+    assertThat(vars.getValue().get("issueDescription"))
+        .isEqualTo("Login fails, password=[REDACTED:secret]");
   }
 
   @Test

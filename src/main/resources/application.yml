@@ -27,6 +27,7 @@ rca:
     github-token: ${GITHUB_TOKEN:}
   log:
     max-file-size-mb: ${LOG_MAX_FILE_SIZE_MB:100}
+    redact-secrets: ${RCA_REDACT_SECRETS:true}
   history:
     enabled: ${RCA_HISTORY_ENABLED:true}
     dir: ${RCA_HISTORY_DIR:}

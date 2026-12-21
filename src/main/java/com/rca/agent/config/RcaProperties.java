@@ -250,6 +250,7 @@ public class RcaProperties {
 
   public static class LogProperties {
     private int maxFileSizeMb = 100;
+    private boolean redactSecrets = true;
 
     public int getMaxFileSizeMb() {
       return maxFileSizeMb;
@@ -257,6 +258,18 @@ public class RcaProperties {
 
     public void setMaxFileSizeMb(int maxFileSizeMb) {
       this.maxFileSizeMb = maxFileSizeMb;
+    }
+
+    /**
+     * Whether API keys, tokens, passwords and other secrets in logs and issue descriptions are
+     * masked before they are sent to the LLM.
+     */
+    public boolean isRedactSecrets() {
+      return redactSecrets;
+    }
+
+    public void setRedactSecrets(boolean redactSecrets) {
+      this.redactSecrets = redactSecrets;
     }
   }
 
