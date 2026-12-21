@@ -27,10 +27,13 @@ rca:
     github-token: ${GITHUB_TOKEN:}
   log:
     max-file-size-mb: ${LOG_MAX_FILE_SIZE_MB:100}
+    redact-secrets: ${RCA_REDACT_SECRETS:true}
   history:
     enabled: ${RCA_HISTORY_ENABLED:true}
     dir: ${RCA_HISTORY_DIR:}
     max-entries: ${RCA_HISTORY_MAX_ENTRIES:500}
+    max-age: ${RCA_HISTORY_MAX_AGE:0}
+    delete-token: ${RCA_HISTORY_DELETE_TOKEN:}
     past-incidents-in-prompt: ${RCA_PAST_INCIDENTS_IN_PROMPT:true}
   eval:
     enabled: ${RCA_EVAL_ENABLED:false}

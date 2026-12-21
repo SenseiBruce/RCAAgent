@@ -97,9 +97,12 @@ See [`.env.example`](.env.example) for every environment variable. Common values
 | `OPENAI_API_KEY` | OpenAI key | empty |
 | `AWS_REGION` | Bedrock region | `us-east-1` |
 | `GITHUB_TOKEN` | Optional; needed only for auto-fix PRs | empty |
+| `RCA_REDACT_SECRETS` | Mask API keys, tokens, passwords, private keys and URL credentials in logs and the issue description before they are sent to the LLM | `true` |
 | `RCA_HISTORY_ENABLED` | Save each analysis so it can be listed and reopened | `true` |
 | `RCA_HISTORY_DIR` | Directory for saved analyses (one JSON file each); blank keeps them in memory only | empty |
 | `RCA_HISTORY_MAX_ENTRIES` | Oldest analyses are dropped past this count | `500` |
+| `RCA_HISTORY_MAX_AGE` | Analyses older than this are deleted, such as `90d` (`0` keeps them until the count limit) | `0` |
+| `RCA_HISTORY_DELETE_TOKEN` | Turns on `DELETE /api/v1/rca/analyses/{id}`; callers send it as `Authorization: Bearer <token>` | empty (off) |
 | `RCA_PAST_INCIDENTS_IN_PROMPT` | Add reviewed past analyses that look like a new issue to its prompt | `true` |
 | `GITHUB_WEBHOOK_SECRET` | Turns on the GitHub Actions webhook; must match the secret set on the GitHub webhook | empty (off) |
 | `SENTRY_WEBHOOK_SECRET` | Turns on the Sentry webhook; the Sentry integration's client secret | empty (off) |
@@ -136,6 +139,7 @@ Machine-readable schema: [docs/openapi.yaml](docs/openapi.yaml). Request bodies 
 | `GET` | `/api/v1/rca/analyses/digest` | The weekly incident digest posted to Slack, as text (`days`, default 7; `tz`) |
 | `GET` | `/api/v1/rca/analyses/trends` | Incidents per day, severity and source, files that keep coming up, and incidents that keep coming back (`days`, default 14; `tz`, default UTC) |
 | `GET` | `/api/v1/rca/analyses/{id}` | One saved analysis in full |
+| `DELETE` | `/api/v1/rca/analyses/{id}` | Delete a saved analysis (and its file); needs `Authorization: Bearer <RCA_HISTORY_DELETE_TOKEN>`, off while that is unset |
 | `GET` | `/api/v1/rca/analyses/{id}/similar` | Saved analyses that read like this one (`limit`, default 5) |
 | `GET` | `/api/v1/rca/analyses/{id}/postmortem` | A Markdown postmortem draft (`download=true` to save it as a file) |
 | `POST` | `/api/v1/rca/analyses/{id}/postmortem/issue` | Open the postmortem draft as a GitHub issue (optional `repo`, `X-GitHub-Token` header) |
@@ -188,6 +192,10 @@ In the web app's chat, paste the run's link into a message and it is analyzed st
 
 Stack traces stay with the line that logged them, so the model sees an error together with its exception and frames, and the time window isn't stretched by trace lines that have no timestamp. Java traces (`at ...`, `Caused by:`, `... 12 more`) and Python tracebacks are recognized, also when every line carries a timestamp, as in GitHub Actions logs; a trace with no log line before it becomes an error entry of its own. In the prompt, long runs of frames are shortened to the first 8 and last 4 of each exception, and every `Caused by:` is kept. In JSON logs, a stack trace in `stack_trace`, `stackTrace`, `exc_info`, `exception`, `error.stack_trace` or `err.stack` is added to the message.
 
+### Secrets in logs
+
+Before log lines and the issue description go to the LLM provider, secrets in them are masked as `[REDACTED:<kind>]`, so the model still sees that a value was there: AWS access key ids, GitHub, Slack, OpenAI, Anthropic, Stripe and Google API keys, JWTs, `Bearer`/`Basic` credentials, PEM private keys, the user and password in URLs (`postgres://app:pw@db` becomes `postgres://[REDACTED:url-credentials]@db`), and values after keys such as `password`, `secret`, `token`, `api_key` or `X-Api-Key` (`password=hunter2`, `"api_key": "..."`). Values that hide nothing (`null`, `${DB_SECRET}`, `****`, a plain lowercase word as in `token: expired`) and names like `max_tokens` or `PasswordPolicy.java:31` are left alone. Source code and git history in the prompt are not masked. Set `RCA_REDACT_SECRETS=false` to send logs as they are.
+
 ### Analysis history
 
 Every analysis from `/analyze` and from chat is saved, and the response carries its `analysisId`. Raw log content is not stored, and GitHub tokens and credentials in URLs are masked before saving. Set `RCA_HISTORY_DIR` to keep history across restarts.
@@ -196,6 +204,15 @@ Every analysis from `/analyze` and from chat is saved, and the response carries 
 curl -s 'http://localhost:8080/api/v1/rca/analyses?q=login&severity=HIGH&limit=10'
 curl -s http://localhost:8080/api/v1/rca/analyses/<analysisId>
 ```
+
+To keep history from growing forever, set `RCA_HISTORY_MAX_AGE` (for example `90d` or `720h`): analyses older than that are deleted on startup, when a new one is saved, and once an hour, files included. `RCA_HISTORY_MAX_ENTRIES` still applies on top. To delete one analysis now, for example one whose issue description holds something that shouldn't be kept, set `RCA_HISTORY_DELETE_TOKEN` to a long random value and send it as a bearer token:
+
+```bash
+curl -s -X DELETE -H "Authorization: Bearer $RCA_HISTORY_DELETE_TOKEN" \
+  http://localhost:8080/api/v1/rca/analyses/<analysisId>
+```
+
+It answers `204`, or `404` for an unknown id. Without the token set on the server, deleting is off (`403`); a missing or wrong token gets `401`, checked before the id so callers can't probe which ids exist.
 
 ### Reviewing analyses
 

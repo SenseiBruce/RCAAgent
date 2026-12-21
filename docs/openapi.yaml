@@ -222,6 +222,28 @@ paths:
                 $ref: "#/components/schemas/AnalysisRecord"
         "404":
           description: Unknown id
+    delete:
+      summary: Delete a saved analysis, and its file when history is kept on disk
+      description: >-
+        Needs `Authorization: Bearer <RCA_HISTORY_DELETE_TOKEN>`. While
+        RCA_HISTORY_DELETE_TOKEN is unset, deleting is off and every call gets 403.
+      security:
+        - historyDeleteToken: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Deleted
+        "401":
+          description: Missing or wrong delete token
+        "403":
+          description: Deleting is off (RCA_HISTORY_DELETE_TOKEN unset)
+        "404":
+          description: Unknown id
   /api/v1/rca/analyses/{id}/similar:
     get:
       summary: Saved analyses that read like this one, most similar first
@@ -702,6 +724,11 @@ paths:
         "400":
           description: Validation failed
 components:
+  securitySchemes:
+    historyDeleteToken:
+      type: http
+      scheme: bearer
+      description: The value of RCA_HISTORY_DELETE_TOKEN
   schemas:
     EvalReport:
       type: object

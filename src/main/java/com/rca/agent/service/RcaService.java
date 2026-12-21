@@ -132,7 +132,9 @@ public class RcaService {
   }
 
   private RcaResponse doAnalyze(RcaRequest request, boolean usePastIncidents) {
-    log.info("Starting RCA analysis for issue: {}", request.issueDescription());
+    // Secrets pasted into the issue description stay out of the prompt and this service's logs
+    String issueDescription = logAnalyzer.redactForLlm(request.issueDescription());
+    log.info("Starting RCA analysis for issue: {}", issueDescription);
     analysisCounter.increment();
 
     // Step 0: Resolve repo (clone if remote URL)
@@ -165,14 +167,14 @@ public class RcaService {
       // Step 5: Reviewed past incidents that look like this one
       String pastIncidents =
           usePastIncidents && history != null
-              ? history.pastIncidentsForPrompt(request.issueDescription() + "\n" + logSummary)
+              ? history.pastIncidentsForPrompt(issueDescription + "\n" + logSummary)
               : "";
 
       // Step 6: Send to LLM
       String prompt =
           promptService.renderRcaPrompt(
               Map.of(
-                  "issueDescription", request.issueDescription(),
+                  "issueDescription", issueDescription,
                   "logSummary", logSummary,
                   "codeContext", codeContextSummary,
                   "gitSummary", gitSummary,

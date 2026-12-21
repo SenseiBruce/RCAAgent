@@ -196,4 +196,39 @@ class LogAnalyzerServiceTest {
     String message = "boom\n\tat com.acme.A.b(A.java:1)";
     assertThat(LogAnalyzerService.condenseTrace(message)).isEqualTo(message);
   }
+
+  @Test
+  void summarizeForLlm_masksSecretsInMessages() {
+    String content =
+        """
+                2024-01-15T10:30:00Z ERROR login to postgres://app:Sup3rS3cret@db:5432/orders failed
+                2024-01-15T10:30:01Z ERROR upstream refused key AKIAIOSFODNN7EXAMPLE
+                """;
+
+    String summary = service.summarizeForLlm(service.analyze(content));
+
+    assertThat(summary)
+        .contains("postgres://[REDACTED:url-credentials]@db:5432/orders failed")
+        .contains("refused key [REDACTED:aws-key]")
+        .doesNotContain("Sup3rS3cret")
+        .doesNotContain("AKIAIOSFODNN7EXAMPLE");
+  }
+
+  @Test
+  void summarizeForLlm_redactionOff_keepsMessages() {
+    properties.getLog().setRedactSecrets(false);
+    String content = "2024-01-15T10:30:00Z ERROR refused key AKIAIOSFODNN7EXAMPLE\n";
+
+    assertThat(service.summarizeForLlm(service.analyze(content))).contains("AKIAIOSFODNN7EXAMPLE");
+  }
+
+  @Test
+  void redactForLlm_masksUnlessTurnedOff() {
+    assertThat(service.redactForLlm("checkout fails with password=hunter2"))
+        .isEqualTo("checkout fails with password=[REDACTED:secret]");
+    assertThat(service.redactForLlm(null)).isNull();
+
+    properties.getLog().setRedactSecrets(false);
+    assertThat(service.redactForLlm("password=hunter2")).isEqualTo("password=hunter2");
+  }
 }
