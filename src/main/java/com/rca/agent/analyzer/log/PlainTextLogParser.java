@@ -1,10 +1,12 @@
 package com.rca.agent.analyzer.log;
 
+import java.time.Clock;
 import java.time.DateTimeException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -28,6 +30,10 @@ import org.springframework.stereotype.Component;
  * no timestamp takes the timestamp of the entry before it, so a pasted stack trace doesn't stretch
  * the analysis time window to now. This parser always returns {@code true} for {@link
  * #canParse(String)} as it serves as the fallback when no other parser matches.
+ *
+ * <p>Syslog, klog and logfmt lines are read by their own layout first (see {@link LineFormats}),
+ * and the {@code stdout F} or {@code stderr F} that Kubernetes' container runtime writes after the
+ * timestamp in node log files is taken off, so the logged line underneath is read as usual.
  */
 @Component
 public class PlainTextLogParser implements LogParser {
@@ -66,11 +72,29 @@ public class PlainTextLogParser implements LogParser {
               + "|During handling of the above exception.*"
               + "|The above exception was the direct cause.*|panic: .*)$");
 
+  /** Stream and tag that the container runtime (CRI) writes after its timestamp. */
+  private static final Pattern CRI = Pattern.compile("^\\s(?:stdout|stderr) [FP](?: (.*))?$");
+
   private static final Set<String> ERROR_LEVELS =
       Set.of("ERROR", "FATAL", "CRITICAL", "WARN", "WARNING");
 
   /** Stack trace lines kept in one entry; any more are counted instead. */
   static final int MAX_FOLDED_LINES = 400;
+
+  private final Clock clock;
+
+  public PlainTextLogParser() {
+    this(Clock.systemUTC());
+  }
+
+  /**
+   * Creates a parser whose clock gives the year to dates written without one.
+   *
+   * @param clock today's date
+   */
+  PlainTextLogParser(Clock clock) {
+    this.clock = clock;
+  }
 
   @Override
   public boolean canParse(String content) {
@@ -83,7 +107,7 @@ public class PlainTextLogParser implements LogParser {
     for (String raw : content.split("\r?\n")) {
       if (raw.isBlank()) continue;
       Draft previous = drafts.isEmpty() ? null : drafts.getLast();
-      Draft next = readLine(raw.stripTrailing(), previous);
+      Draft next = readLine(raw.stripTrailing(), previous, null);
       if (next != null) drafts.add(next);
     }
     return drafts.stream().map(Draft::toEntry).toList();
@@ -103,14 +127,39 @@ public class PlainTextLogParser implements LogParser {
         || EXCEPTION_LINE.matcher(trimmed).matches();
   }
 
-  /** Reads one line: returns a new entry, or {@code null} when it was added to {@code previous}. */
-  private Draft readLine(String line, Draft previous) {
-    Instant inherited = previous != null ? previous.timestamp : null;
+  /**
+   * Whether a line that came on its own, such as a Docker log record, belongs to the stack trace of
+   * the entry before it: a frame, or an exception right after an error or a trace.
+   *
+   * @param line the line
+   * @param previous the entry before it
+   * @return {@code true} if the line should be added to {@code previous}
+   */
+  static boolean continuesTrace(String line, LogEntry previous) {
+    if (FRAME_LINE.matcher(line).matches()) return true;
+    return EXCEPTION_LINE.matcher(line.trim()).matches()
+        && (previous.message().contains("\n")
+            || ERROR_LEVELS.contains(previous.level().toUpperCase(Locale.ROOT)));
+  }
+
+  /**
+   * Reads one line: returns a new entry, or {@code null} when it was added to {@code previous}.
+   * {@code timeHint}, when not {@code null}, is the timestamp for a line that has none of its own.
+   */
+  private Draft readLine(String line, Draft previous, Instant timeHint) {
+    Instant inherited = timeHint != null ? timeHint : previous != null ? previous.timestamp : null;
     String head = line.stripLeading();
+    LineFormats.Line known = LineFormats.read(head, clock, inherited);
+    if (known != null) return new Draft(known.timestamp(), known.level(), known.message());
     Matcher ts = TIMESTAMP.matcher(head);
     if (ts.find()) {
       Instant timestamp = parseTimestamp(ts.group(1), inherited);
       String rest = head.substring(ts.end());
+      Matcher cri = CRI.matcher(rest);
+      if (cri.matches()) {
+        String logged = cri.group(1) == null ? "" : cri.group(1).stripTrailing();
+        return logged.isBlank() ? null : readLine(logged, previous, timestamp);
+      }
       Matcher leading = LEADING_LEVEL.matcher(rest);
       if (leading.matches()) {
         return new Draft(timestamp, normalize(leading.group(1)), leading.group(2).trim());
