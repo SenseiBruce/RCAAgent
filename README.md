@@ -137,7 +137,7 @@ Machine-readable schema: [docs/openapi.yaml](docs/openapi.yaml). Request bodies 
 | `GET` | `/api/v1/rca/analyses` | Saved analyses, newest first (`q`, `severity`, `feedback`, `limit`) |
 | `GET` | `/api/v1/rca/analyses/stats` | How many analyses were reviewed and how many were right |
 | `GET` | `/api/v1/rca/analyses/export` | Saved analyses as a CSV file (`q`, `severity`, `feedback`, `days`, `limit` up to 10000, default 1000) |
-| `GET` | `/api/v1/rca/analyses/digest` | The weekly incident digest posted to Slack, as text (`days`, default 7; `tz`), or with `format=teams` the Adaptive Card posted to Teams |
+| `GET` | `/api/v1/rca/analyses/digest` | The weekly incident digest posted to Slack, as text (`days`, default 7; `tz`) |
 | `GET` | `/api/v1/rca/analyses/trends` | Incidents per day, severity and source, files that keep coming up, and incidents that keep coming back (`days`, default 14; `tz`, default UTC) |
 | `GET` | `/api/v1/rca/analyses/{id}` | One saved analysis in full |
 | `DELETE` | `/api/v1/rca/analyses/{id}` | Delete a saved analysis (and its file); needs `Authorization: Bearer <RCA_HISTORY_DELETE_TOKEN>`, off while that is unset |
