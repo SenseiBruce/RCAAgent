@@ -49,6 +49,9 @@ rca:
       api-url: ${GITHUB_API_URL:https://api.github.com}
       fetch-logs: ${GITHUB_WEBHOOK_FETCH_LOGS:true}
       max-log-lines: ${GITHUB_WEBHOOK_MAX_LOG_LINES:300}
+    jenkins:
+      token: ${JENKINS_WEBHOOK_TOKEN:}
+      repo-url: ${JENKINS_REPO_URL:}
     sentry:
       secret: ${SENTRY_WEBHOOK_SECRET:}
       repo-url: ${SENTRY_REPO_URL:}

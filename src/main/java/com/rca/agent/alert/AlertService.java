@@ -200,6 +200,47 @@ public class AlertService {
   }
 
   /**
+   * Handles a Jenkins Notification plugin delivery. Only failed or unstable builds that have
+   * finished start an analysis.
+   *
+   * <p>The plugin can't add headers, so the token may come as {@code ?token=} on the URL; an {@code
+   * Authorization: Bearer} or {@code X-Jenkins-Token} header works too, for a proxy or a script.
+   *
+   * @param authorization the {@code Authorization} header
+   * @param tokenHeader the {@code X-Jenkins-Token} header
+   * @param tokenParam the {@code token} query parameter
+   * @param body the raw body
+   * @return the answer for Jenkins
+   */
+  public WebhookResult handleJenkins(
+      String authorization, String tokenHeader, String tokenParam, byte[] body) {
+    var jenkins = properties.getAlerts().getJenkins();
+    String token = jenkins.getToken();
+    Optional<WebhookResult> rejected = checkDelivery(JenkinsBuildParser.SOURCE, token, body);
+    if (rejected.isPresent()) return rejected.get();
+    if (!WebhookSignatures.verifyBearer(token, authorization)
+        && !WebhookSignatures.verifyToken(token, tokenHeader)
+        && !WebhookSignatures.verifyToken(token, tokenParam)) {
+      return count(
+          JenkinsBuildParser.SOURCE,
+          "bad_token",
+          WebhookResult.error(401, "BadToken", "Token does not match"));
+    }
+    Optional<JsonNode> payload = readJson(body);
+    if (payload.isEmpty()) return count(JenkinsBuildParser.SOURCE, "bad_json", badJson());
+    String override = blankToNull(jenkins.getRepoUrl());
+    String fallback = blankToNull(properties.getGit().getRepoUrl());
+    return JenkinsBuildParser.parse(payload.get(), override, fallback, clock.instant())
+        .map(this::submit)
+        .orElseGet(
+            () ->
+                count(
+                    JenkinsBuildParser.SOURCE,
+                    "ignored",
+                    WebhookResult.ignored("Only failed or unstable builds start an analysis")));
+  }
+
+  /**
    * Handles a PagerDuty v3 webhook delivery.
    *
    * @param signature the {@code X-PagerDuty-Signature} header
@@ -305,6 +346,12 @@ public class AlertService {
   public WebhookResult rejectOversizedGitHub() {
     return rejectOversized(
         GitHubWorkflowRunParser.SOURCE, properties.getAlerts().getGithub().getSecret());
+  }
+
+  /** Answers a Jenkins delivery whose body was over {@link #MAX_BODY_BYTES} and not read. */
+  public WebhookResult rejectOversizedJenkins() {
+    return rejectOversized(
+        JenkinsBuildParser.SOURCE, properties.getAlerts().getJenkins().getToken());
   }
 
   /** Answers a Sentry delivery whose body was over {@link #MAX_BODY_BYTES} and not read. */

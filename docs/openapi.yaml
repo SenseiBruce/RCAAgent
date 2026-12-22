@@ -544,6 +544,46 @@ paths:
           description: Body too large
         "503":
           description: Too many alerts queued; retry later
+  /api/v1/rca/webhooks/jenkins:
+    post:
+      summary: Jenkins Notification plugin webhook
+      description: A failed or unstable build that has finished (COMPLETED or FINALIZED phase) starts an analysis in the background, with the console lines the plugin sends; other builds and phases are ignored. Off until JENKINS_WEBHOOK_TOKEN is set; the plugin can't add headers, so put the token on the URL.
+      parameters:
+        - in: query
+          name: token
+          description: JENKINS_WEBHOOK_TOKEN
+          schema:
+            type: string
+        - in: header
+          name: Authorization
+          description: "Bearer <JENKINS_WEBHOOK_TOKEN>, instead of the query parameter"
+          schema:
+            type: string
+        - in: header
+          name: X-Jenkins-Token
+          description: JENKINS_WEBHOOK_TOKEN, instead of the query parameter
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "202":
+          description: Analysis queued
+        "200":
+          description: A build that doesn't start an analysis, or a repeat of a recent failure (`status` is `duplicate`)
+        "400":
+          description: Empty or malformed body
+        "401":
+          description: Token does not match
+        "404":
+          description: Webhook not enabled
+        "413":
+          description: Body too large
+        "503":
+          description: Too many alerts queued; retry later
   /api/v1/rca/webhooks/generic:
     post:
       summary: Generic JSON alert webhook

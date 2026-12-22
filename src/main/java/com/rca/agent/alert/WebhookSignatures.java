@@ -111,6 +111,19 @@ public final class WebhookSignatures {
     }
   }
 
+  /**
+   * Checks a token sent as it is, in a header or on the URL, for senders that can't add a bearer
+   * header.
+   *
+   * @param token the expected token
+   * @param given the token that was sent
+   * @return whether they match
+   */
+  public static boolean verifyToken(String token, String given) {
+    if (token == null || token.isEmpty() || given == null || given.isBlank()) return false;
+    return MessageDigest.isEqual(digest(token), digest(given.trim()));
+  }
+
   private static boolean matches(String secret, byte[] body, String givenHex) {
     if (secret == null || secret.isEmpty() || body == null || givenHex == null) return false;
     byte[] expected = hmacHex(secret, body).getBytes(StandardCharsets.US_ASCII);
