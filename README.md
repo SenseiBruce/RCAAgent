@@ -127,6 +127,8 @@ See [`.env.example`](.env.example) for every environment variable. Common values
 | `RCA_EVAL_DIR` | Directory with extra evaluation cases (`*.json`) | empty |
 | `RCA_EVAL_PASS_THRESHOLD` | Score a case needs to pass (0 to 1) | `0.7` |
 | `RCA_EVAL_RESULTS_DIR` | Directory that keeps evaluation runs across restarts | empty (memory only) |
+| `RCA_RATE_LIMIT_PER_MINUTE` | Requests each client may make per minute to analyze, chat, auto-fix and GitHub run analysis, the requests that call the LLM; more get `429` | `0` (no limit) |
+| `RCA_RATE_LIMIT_TRUST_FORWARDED_FOR` | Count clients by the last `X-Forwarded-For` address, for a service behind one load balancer | `false` |
 | `VITE_API_PROXY` | Vite dev-server proxy target for the API | `http://localhost:8080` |
 
 ## API
@@ -378,6 +380,12 @@ A case file looks like this:
   "expected": { "severities": ["HIGH"], "rootCauseKeywords": ["pool|hikari"], "minRecommendations": 1 }
 }
 ```
+
+### Rate limiting
+
+Each analysis and chat message is an LLM call, so one client or a script stuck in a loop can run up the provider bill and keep everyone else waiting. Set `RCA_RATE_LIMIT_PER_MINUTE` to cap how many of these requests each client makes per minute: `POST /api/v1/rca/analyze`, `/analyze/github-run`, `/chat` and `/fix` count together. A client may use its whole allowance at once and gets it back evenly over the minute. Past it the service answers `429 Too Many Requests` with a `Retry-After` header (seconds) and `{"code":"RateLimited"}`; every counted request carries `X-RateLimit-Limit` and `X-RateLimit-Remaining`. Other requests, such as history and alert webhooks, are not counted (repeats of the same alert are already skipped).
+
+Clients are told apart by their connection's address. Behind one load balancer, such as the AWS deployment's ALB, every request would come from the balancer, so set `RCA_RATE_LIMIT_TRUST_FORWARDED_FOR=true` to use the last address in `X-Forwarded-For`, the one the balancer adds; leave it off when clients reach the service directly, since they could then send any address. `rca.ratelimit.rejected` (tag `path`) counts refusals in `/actuator/prometheus`.
 
 ## Project layout
 
