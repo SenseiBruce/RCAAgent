@@ -61,6 +61,9 @@ rca:
       secret: ${PAGERDUTY_WEBHOOK_SECRET:}
       repo-url: ${PAGERDUTY_REPO_URL:}
       branch: ${PAGERDUTY_REPO_BRANCH:}
+    gitlab:
+      token: ${GITLAB_WEBHOOK_TOKEN:}
+      repo-url: ${GITLAB_REPO_URL:}
     generic:
       secret: ${GENERIC_WEBHOOK_SECRET:}
       repo-url: ${GENERIC_REPO_URL:}
@@ -74,6 +77,8 @@ rca:
       public-url: ${RCA_PUBLIC_URL:}
       digest-cron: ${SLACK_DIGEST_CRON:}
       digest-zone: ${SLACK_DIGEST_ZONE:UTC}
+    teams:
+      webhook-url: ${TEAMS_WEBHOOK_URL:}
 
 logging:
   level:

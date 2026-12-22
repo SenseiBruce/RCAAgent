@@ -5,15 +5,20 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.rca.agent.alert.AlertEvent;
 import com.rca.agent.alert.GitHubRunAnalyzer;
 import com.rca.agent.alert.GitHubRunException;
+import com.rca.agent.analyzer.log.SecretRedactor;
 import com.rca.agent.config.RcaProperties;
 import com.rca.agent.fix.AutoFixException;
 import com.rca.agent.fix.AutoFixService;
 import com.rca.agent.fix.FixRequest;
 import com.rca.agent.fix.FixResponse;
+import com.rca.agent.history.AnalysisHistoryService;
+import com.rca.agent.history.FeedbackVerdict;
+import com.rca.agent.history.SimilarAnalysis;
 import com.rca.agent.llm.LlmProvider;
 import com.rca.agent.model.RcaRequest;
 import com.rca.agent.model.RcaResponse;
 import com.rca.agent.service.RcaService;
+import java.time.ZoneOffset;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
@@ -29,6 +34,19 @@ public class ChatService {
   private static final Logger log = LoggerFactory.getLogger(ChatService.class);
   private static final int MAX_HISTORY = 20;
 
+  /** Quick replies offered after an analysis. */
+  private static final List<String> AFTER_ANALYSIS_REPLIES =
+      List.of("✅ Yes, create a fix PR", "❌ No thanks", "📝 More details");
+
+  /** Quick reply offered after an analysis that reads like saved past incidents. */
+  static final String SEEN_BEFORE_REPLY = "🕘 Seen before?";
+
+  /** Most past incidents listed for "Seen before?". */
+  static final int MAX_SEEN_BEFORE = 3;
+
+  /** How alike a past incident must read to be listed for "Seen before?". */
+  static final double SEEN_BEFORE_SIMILARITY = 0.3;
+
   /** Matches classic PATs (ghp_) and fine-grained PATs (github_pat_). */
   private static final Pattern GITHUB_TOKEN =
       Pattern.compile("\\b(ghp_[A-Za-z0-9_]{8,}|github_pat_[A-Za-z0-9_]{8,})\\b");
@@ -38,6 +56,7 @@ public class ChatService {
   private final AutoFixService autoFixService;
   private final RcaProperties properties;
   private final GitHubRunAnalyzer runAnalyzer;
+  private final AnalysisHistoryService analysisHistory;
   private final ObjectMapper objectMapper = new ObjectMapper();
   private final ConcurrentHashMap<String, List<ChatMessage>> sessions = new ConcurrentHashMap<>();
   private final ConcurrentHashMap<String, String> sessionTokens = new ConcurrentHashMap<>();
@@ -63,18 +82,39 @@ public class ChatService {
    * @param properties application settings
    * @param runAnalyzer analyzes GitHub Actions run links pasted into the chat, or {@code null}
    */
-  @Autowired
   public ChatService(
       LlmProvider llmProvider,
       RcaService rcaService,
       AutoFixService autoFixService,
       RcaProperties properties,
       GitHubRunAnalyzer runAnalyzer) {
+    this(llmProvider, rcaService, autoFixService, properties, runAnalyzer, null);
+  }
+
+  /**
+   * Creates the chat service.
+   *
+   * @param llmProvider the model to chat with
+   * @param rcaService runs analyses
+   * @param autoFixService opens fix pull requests
+   * @param properties application settings
+   * @param runAnalyzer analyzes GitHub Actions run links pasted into the chat, or {@code null}
+   * @param analysisHistory saved analyses, to list past incidents that read alike, or null
+   */
+  @Autowired
+  public ChatService(
+      LlmProvider llmProvider,
+      RcaService rcaService,
+      AutoFixService autoFixService,
+      RcaProperties properties,
+      GitHubRunAnalyzer runAnalyzer,
+      AnalysisHistoryService analysisHistory) {
     this.llmProvider = llmProvider;
     this.rcaService = rcaService;
     this.autoFixService = autoFixService;
     this.properties = properties;
     this.runAnalyzer = runAnalyzer;
+    this.analysisHistory = analysisHistory;
   }
 
   public void clearSession(String sessionId) {
@@ -115,8 +155,24 @@ public class ChatService {
             detailMsg,
             sessionId,
             "rca_details",
-            List.of("✅ Yes, create a fix PR", "❌ No thanks", "Investigate another issue"),
+            withSeenBefore(
+                List.of("✅ Yes, create a fix PR", "❌ No thanks", "Investigate another issue"),
+                lastRca),
             ChatResponse.RcaCard.from(lastRca));
+      }
+    }
+
+    if (isSeenBefore(userMsg)) {
+      RcaResponse lastRca = lastRcaBySession.get(sessionId);
+      if (lastRca != null && analysisHistory != null && lastRca.analysisId() != null) {
+        history.add(ChatMessage.user(userMsg));
+        String seenMsg = formatSeenBefore(seenBefore(lastRca));
+        history.add(ChatMessage.assistant(seenMsg));
+        trimHistory(history);
+        return ChatResponse.reply(
+            seenMsg,
+            sessionId,
+            List.of("✅ Yes, create a fix PR", "📝 More details", "Investigate another issue"));
       }
     }
 
@@ -155,6 +211,10 @@ public class ChatService {
       // Token embedded in a longer message — keep the text, drop the secret.
       userMsg = withoutToken;
     }
+
+    // Other secrets pasted into the chat (log lines with API keys, passwords, connection strings)
+    // are masked before they are kept in the history, which is sent to the LLM on every turn.
+    userMsg = redactSecrets(userMsg);
 
     history.add(ChatMessage.user(userMsg));
     trimHistory(history);
@@ -203,7 +263,7 @@ public class ChatService {
           message,
           sessionId,
           "rca_complete",
-          List.of("✅ Yes, create a fix PR", "❌ No thanks", "📝 More details"),
+          withSeenBefore(AFTER_ANALYSIS_REPLIES, rca),
           ChatResponse.RcaCard.from(rca));
     } catch (GitHubRunException | IllegalArgumentException e) {
       message = "## ⚠️ I couldn't analyze that run\n\n" + e.getMessage();
@@ -272,8 +332,9 @@ public class ChatService {
 
           String resultMessage;
           ChatResponse.RcaCard rcaCard = null;
+          RcaResponse rcaResponse = null;
           try {
-            RcaResponse rcaResponse = rcaService.analyze(rcaRequest, "chat");
+            rcaResponse = rcaService.analyze(rcaRequest, "chat");
             lastRcaBySession.put(sessionId, rcaResponse);
             runTargetBySession.remove(sessionId);
             resultMessage = formatRcaResult(rcaResponse);
@@ -294,7 +355,7 @@ public class ChatService {
               combined,
               sessionId,
               "rca_complete",
-              List.of("✅ Yes, create a fix PR", "❌ No thanks", "📝 More details"),
+              withSeenBefore(AFTER_ANALYSIS_REPLIES, rcaResponse),
               rcaCard);
         }
 
@@ -439,6 +500,70 @@ public class ChatService {
         || normalized.equals("more detail");
   }
 
+  private static boolean isSeenBefore(String message) {
+    String normalized = message.trim().toLowerCase(Locale.ROOT);
+    return normalized.equals(SEEN_BEFORE_REPLY.toLowerCase(Locale.ROOT))
+        || normalized.equals("seen before?")
+        || normalized.equals("seen before")
+        || normalized.equals("have we seen this before?")
+        || normalized.equals("have we seen this before");
+  }
+
+  /** Saved past incidents that read like an analysis, most alike first. */
+  private List<SimilarAnalysis> seenBefore(RcaResponse rca) {
+    if (analysisHistory == null || rca == null || rca.analysisId() == null) return List.of();
+    try {
+      List<SimilarAnalysis> similar =
+          analysisHistory.similarTo(rca.analysisId(), MAX_SEEN_BEFORE).orElse(List.of());
+      return similar.stream().filter(s -> s.score() >= SEEN_BEFORE_SIMILARITY).toList();
+    } catch (RuntimeException e) {
+      log.warn("Could not look up similar incidents for the chat: {}", e.getMessage());
+      return List.of();
+    }
+  }
+
+  /** Adds the "Seen before?" quick reply when an analysis reads like a saved past incident. */
+  private List<String> withSeenBefore(List<String> quickReplies, RcaResponse rca) {
+    if (seenBefore(rca).isEmpty()) return quickReplies;
+    List<String> replies = new ArrayList<>(quickReplies);
+    replies.add(SEEN_BEFORE_REPLY);
+    return replies;
+  }
+
+  private static String formatSeenBefore(List<SimilarAnalysis> past) {
+    if (past.isEmpty()) {
+      return "I haven't seen an incident like this one in the saved analyses.";
+    }
+    StringBuilder sb = new StringBuilder("## 🕘 Seen before\n\n");
+    if (past.size() == 1) {
+      sb.append("This reads like one past incident:\n\n");
+    } else {
+      sb.append("This reads like ").append(past.size()).append(" past incidents:\n\n");
+    }
+    for (SimilarAnalysis s : past) {
+      sb.append("- **").append(s.issueDescription()).append("**");
+      if (s.createdAt() != null) {
+        sb.append(" (").append(s.createdAt().atZone(ZoneOffset.UTC).toLocalDate()).append(')');
+      }
+      if (s.rootCause() != null && !s.rootCause().isBlank()) {
+        sb.append(" — root cause then: ").append(s.rootCause());
+      }
+      sb.append(" (").append(reviewLabel(s.feedback()));
+      sb.append(", analysis `").append(s.id()).append("`)\n");
+    }
+    sb.append("\nOpen one under Past analyses to see its review and postmortem draft.");
+    return sb.toString();
+  }
+
+  private static String reviewLabel(FeedbackVerdict verdict) {
+    if (verdict == null) return "not reviewed";
+    return switch (verdict) {
+      case CORRECT -> "reviewed: correct";
+      case PARTIAL -> "reviewed: partly correct";
+      case WRONG -> "reviewed: wrong";
+    };
+  }
+
   private static Optional<String> extractGithubToken(String message) {
     Matcher matcher = GITHUB_TOKEN.matcher(message);
     if (matcher.find()) {
@@ -449,6 +574,19 @@ public class ChatService {
 
   private static String redactGithubTokens(String message) {
     return GITHUB_TOKEN.matcher(message).replaceAll("").replaceAll("\\s{2,}", " ").trim();
+  }
+
+  /**
+   * Masks API keys, tokens, passwords and other secrets in a chat message, unless {@code
+   * RCA_REDACT_SECRETS} is {@code false}.
+   */
+  private String redactSecrets(String message) {
+    if (!properties.getLog().isRedactSecrets()) return message;
+    SecretRedactor.Result result = SecretRedactor.redact(message);
+    if (result.count() > 0) {
+      log.info("Masked {} secret(s) in a chat message", result.count());
+    }
+    return result.text();
   }
 
   private String buildConversationContext(List<ChatMessage> history) {
