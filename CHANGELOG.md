@@ -14,6 +14,7 @@
 
 ### Added
 
+- More log formats: syslog (RFC 3164 and 5424), klog (Kubernetes components), logfmt (slog, logrus, go-kit), Kubernetes node log lines (`stdout F` / `stderr F`), Docker `json-file` records with their stack traces put back together, pino/bunyan numeric levels, epoch timestamps, `journalctl -o json`, Google Cloud `textPayload`, structlog and ECS `log.level`
 - `GET /api/v1/rca/analyses/export` downloads saved analyses as CSV (the list's filters plus `days`, up to 10000 rows) for spreadsheets and incident reviews; fields that a spreadsheet would run as a formula get a leading `'`
 - Secrets in logs and the issue description (API keys, tokens, passwords, JWTs, private keys, credentials in URLs) are masked as `[REDACTED:<kind>]` before they are sent to the LLM or written to this service's log; `RCA_REDACT_SECRETS=false` turns it off
 - `RCA_HISTORY_MAX_AGE` deletes saved analyses older than a set age (on startup, on save and hourly), and `DELETE /api/v1/rca/analyses/{id}` deletes one analysis; it needs `RCA_HISTORY_DELETE_TOKEN` as a bearer token and is off while that is unset

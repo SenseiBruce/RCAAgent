@@ -195,4 +195,94 @@ class JsonLogParserTest {
             "same",
             "no trace");
   }
+
+  @Test
+  void parse_dockerJsonFile_readsTheLoggedLineAndFoldsItsTrace() {
+    String content =
+        """
+        {"log":"2026-12-22 10:30:00,100 INFO  [main] c.a.App - started\\n","stream":"stdout","time":"2026-12-22T10:30:00.1Z"}
+        {"log":"2026-12-22 10:30:05,200 ERROR [http-1] c.a.Checkout - payment failed\\n","stream":"stderr","time":"2026-12-22T10:30:05.2Z"}
+        {"log":"java.lang.IllegalStateException: gateway down\\n","stream":"stderr","time":"2026-12-22T10:30:05.2Z"}
+        {"log":"\\tat com.acme.Checkout.pay(Checkout.java:42)\\n","stream":"stderr","time":"2026-12-22T10:30:05.2Z"}
+        {"log":"plain line\\n","stream":"stdout","time":"2026-12-22T10:30:06Z"}
+        """;
+
+    List<LogEntry> entries = parser.parse(content);
+
+    assertThat(entries).extracting(LogEntry::level).containsExactly("INFO", "ERROR", "INFO");
+    assertThat(entries.get(1).timestamp()).isEqualTo(Instant.parse("2026-12-22T10:30:05.2Z"));
+    assertThat(entries.get(1).message())
+        .isEqualTo(
+            "[http-1] c.a.Checkout - payment failed\n"
+                + "java.lang.IllegalStateException: gateway down\n"
+                + "\tat com.acme.Checkout.pay(Checkout.java:42)");
+    assertThat(entries.get(2).message()).isEqualTo("plain line");
+  }
+
+  @Test
+  void parse_pinoNumericLevelsAndEpochMillis() {
+    String content =
+        """
+        {"level":30,"time":1766399400000,"msg":"listening"}
+        {"level":50,"time":1766399401500,"msg":"db down","err":{"stack":"Error: db down\\n    at q (db.js:9:3)"}}
+        {"level":60,"time":1766399402000,"msg":"exiting"}
+        """;
+
+    List<LogEntry> entries = parser.parse(content);
+
+    assertThat(entries).extracting(LogEntry::level).containsExactly("INFO", "ERROR", "FATAL");
+    assertThat(entries.get(1).timestamp()).isEqualTo(Instant.parse("2025-12-22T10:30:01.500Z"));
+    assertThat(entries.get(1).message()).isEqualTo("db down\nError: db down\n    at q (db.js:9:3)");
+  }
+
+  @Test
+  void parse_zapSecondsCallerAndStacktrace() {
+    String content =
+        """
+        {"level":"dpanic","ts":1766399400.25,"caller":"api/server.go:88","msg":"nil handler","stacktrace":"main.run\\n\\t/app/main.go:12"}
+        """;
+
+    LogEntry entry = parser.parse(content).getFirst();
+
+    assertThat(entry.level()).isEqualTo("FATAL");
+    assertThat(entry.timestamp()).isEqualTo(Instant.parse("2025-12-22T10:30:00.250Z"));
+    assertThat(entry.source()).isEqualTo("api/server.go:88");
+    assertThat(entry.message()).isEqualTo("nil handler\nmain.run\n\t/app/main.go:12");
+  }
+
+  @Test
+  void parse_journaldJson() {
+    String content =
+        """
+        {"__REALTIME_TIMESTAMP":"1766399400123456","PRIORITY":"3","SYSLOG_IDENTIFIER":"checkout","MESSAGE":"payment failed"}
+        """;
+
+    LogEntry entry = parser.parse(content).getFirst();
+
+    assertThat(entry.level()).isEqualTo("ERROR");
+    assertThat(entry.timestamp()).isEqualTo(Instant.parse("2025-12-22T10:30:00.123456Z"));
+    assertThat(entry.source()).isEqualTo("checkout");
+    assertThat(entry.message()).isEqualTo("payment failed");
+  }
+
+  @Test
+  void parse_otherCommonLayouts() {
+    String content =
+        """
+        {"@timestamp":"2026-12-22T10:30:00Z","log.level":"error","message":"ecs","log.logger":"a.B"}
+        {"timestamp":"2026-12-22T10:30:00Z","severity":"ERROR","textPayload":"gcp text"}
+        {"timestamp":"2026-12-22T10:30:00Z","level":"err","event":"structlog event"}
+        {"logger_name":"c.a.Svc","level":"WARN","message":"logstash encoder"}
+        """;
+
+    List<LogEntry> entries = parser.parse(content);
+
+    assertThat(entries)
+        .extracting(LogEntry::message)
+        .containsExactly("ecs", "gcp text", "structlog event", "logstash encoder");
+    assertThat(entries)
+        .extracting(LogEntry::level)
+        .containsExactly("error", "ERROR", "ERROR", "WARN");
+    assertThat(entries).extracting(LogEntry::source).containsExactly("a.B", "", "", "c.a.Svc");
+  }
 }

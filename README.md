@@ -190,6 +190,14 @@ In the web app's chat, paste the run's link into a message and it is analyzed st
 
 `logContent` can be JSON lines, CloudWatch output or plain text. In plain text, a line that starts with a timestamp starts a new entry, in the layouts of Logback, Log4j, Spring Boot, Python `logging` and similar: a space or `T` between date and time, a dot or comma before the fraction, `Z`, an offset or no zone (read as UTC), and the level right after the timestamp or after a thread or logger name. A line that starts with a level and no timestamp, such as Maven's `[ERROR] ...`, gets that level.
 
+Some layouts are read by their own shape, also when they are mixed with other lines:
+
+- **syslog**, as in `/var/log/syslog`, `journalctl` and rsyslog forwarding: RFC 3164 (`<11>Dec 22 10:30:00 web1 checkout[42]: payment failed`, with or without the `<priority>`) and RFC 5424. The level comes from the priority, or else from a level word in the message; dates without a year are read as this year in UTC.
+- **klog**, as Kubernetes components and many Go services write it (`E1222 10:30:01.123456 1 controller.go:123] sync failed`): `I`, `W`, `E` and `F` give the level, and the file stays in the message so its code can be looked up.
+- **logfmt**, as Go's `slog`, logrus, go-kit and Heroku write it (`time=... level=error msg="db timeout" err="context deadline exceeded" caller=db.go:42`): the other pairs follow the message, and `\n` in a quoted value is read as a new line, so a stack trace in it is kept.
+- **Kubernetes node logs** (`/var/log/containers/*.log`): the `stdout F` / `stderr F` after the runtime's timestamp is taken off and the logged line is read as usual, stack traces included.
+- **JSON**: Docker's `json-file` records (`{"log": "...", "stream": "stderr", "time": "..."}`) are read through the logged line, and trace lines that Docker splits into records of their own are put back with their error; pino and bunyan's numeric levels (`50` is error); epoch times in seconds to nanoseconds (zap's `ts`, pino's `time`); `journalctl -o json` (`MESSAGE`, `PRIORITY`); Google Cloud's `textPayload`, structlog's `event` and Elastic Common Schema's `log.level`; and level names such as `err`, `crit` or `dpanic`.
+
 Stack traces stay with the line that logged them, so the model sees an error together with its exception and frames, and the time window isn't stretched by trace lines that have no timestamp. Java traces (`at ...`, `Caused by:`, `... 12 more`) and Python tracebacks are recognized, also when every line carries a timestamp, as in GitHub Actions logs; a trace with no log line before it becomes an error entry of its own. In the prompt, long runs of frames are shortened to the first 8 and last 4 of each exception, and every `Caused by:` is kept. In JSON logs, a stack trace in `stack_trace`, `stackTrace`, `exc_info`, `exception`, `error.stack_trace` or `err.stack` is added to the message.
 
 ### Secrets in logs
