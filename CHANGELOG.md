@@ -14,6 +14,7 @@
 
 ### Added
 
+- Prometheus metrics for every LLM call, whether from an analysis, the chat, a fix or an evaluation run: `rca_llm_requests_total` (tags `provider`, `outcome`, `error` class), `rca_llm_duration_seconds`, prompt and answer sizes in characters, and `rca_llm_in_flight` for calls waiting on the provider; prompts and answers themselves are never recorded
 - `GET /api/v1/rca/analyses/export` downloads saved analyses as CSV (the list's filters plus `days`, up to 10000 rows) for spreadsheets and incident reviews; fields that a spreadsheet would run as a formula get a leading `'`
 - Secrets in logs and the issue description (API keys, tokens, passwords, JWTs, private keys, credentials in URLs) are masked as `[REDACTED:<kind>]` before they are sent to the LLM or written to this service's log; `RCA_REDACT_SECRETS=false` turns it off
 - `RCA_HISTORY_MAX_AGE` deletes saved analyses older than a set age (on startup, on save and hourly), and `DELETE /api/v1/rca/analyses/{id}` deletes one analysis; it needs `RCA_HISTORY_DELETE_TOKEN` as a bearer token and is off while that is unset
