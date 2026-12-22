@@ -67,4 +67,15 @@ class WebhookSignaturesTest {
     assertThat(WebhookSignatures.verifyBearer("", "Bearer ")).isFalse();
     assertThat(WebhookSignatures.verifyBearer(null, "Bearer x")).isFalse();
   }
+
+  @Test
+  void verifyToken_matchesTheExactToken() {
+    assertThat(WebhookSignatures.verifyToken("tok", "tok")).isTrue();
+    assertThat(WebhookSignatures.verifyToken("tok", " tok ")).isTrue();
+    assertThat(WebhookSignatures.verifyToken("tok", "tok2")).isFalse();
+    assertThat(WebhookSignatures.verifyToken("tok", "Bearer tok")).isFalse();
+    assertThat(WebhookSignatures.verifyToken("tok", null)).isFalse();
+    assertThat(WebhookSignatures.verifyToken("", "")).isFalse();
+    assertThat(WebhookSignatures.verifyToken(null, "x")).isFalse();
+  }
 }
