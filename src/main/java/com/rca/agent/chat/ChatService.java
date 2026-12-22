@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.rca.agent.alert.AlertEvent;
 import com.rca.agent.alert.GitHubRunAnalyzer;
 import com.rca.agent.alert.GitHubRunException;
+import com.rca.agent.analyzer.log.SecretRedactor;
 import com.rca.agent.config.RcaProperties;
 import com.rca.agent.fix.AutoFixException;
 import com.rca.agent.fix.AutoFixService;
@@ -155,6 +156,10 @@ public class ChatService {
       // Token embedded in a longer message — keep the text, drop the secret.
       userMsg = withoutToken;
     }
+
+    // Other secrets pasted into the chat (log lines with API keys, passwords, connection strings)
+    // are masked before they are kept in the history, which is sent to the LLM on every turn.
+    userMsg = redactSecrets(userMsg);
 
     history.add(ChatMessage.user(userMsg));
     trimHistory(history);
@@ -449,6 +454,19 @@ public class ChatService {
 
   private static String redactGithubTokens(String message) {
     return GITHUB_TOKEN.matcher(message).replaceAll("").replaceAll("\\s{2,}", " ").trim();
+  }
+
+  /**
+   * Masks API keys, tokens, passwords and other secrets in a chat message, unless {@code
+   * RCA_REDACT_SECRETS} is {@code false}.
+   */
+  private String redactSecrets(String message) {
+    if (!properties.getLog().isRedactSecrets()) return message;
+    SecretRedactor.Result result = SecretRedactor.redact(message);
+    if (result.count() > 0) {
+      log.info("Masked {} secret(s) in a chat message", result.count());
+    }
+    return result.text();
   }
 
   private String buildConversationContext(List<ChatMessage> history) {
