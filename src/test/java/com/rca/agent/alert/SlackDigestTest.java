@@ -251,4 +251,69 @@ class SlackDigestTest {
 
     verify(slack, never()).notifyDigest(any());
   }
+
+  @Test
+  void postScheduled_postsToTeamsToo() {
+    TeamsNotifier teams = mock(TeamsNotifier.class);
+    digest.setTeams(teams);
+    properties.getAlerts().getSlack().setPublicUrl("https://rca.example.com");
+    IncidentTrends week = busyWeek();
+    when(slack.isEnabled()).thenReturn(true);
+    when(teams.isEnabled()).thenReturn(true);
+    when(history.trends(SlackDigest.DAYS, ZoneId.of("UTC"))).thenReturn(week);
+    when(slack.notifyDigest(any())).thenThrow(new IllegalStateException("slack down"));
+
+    digest.postScheduled();
+
+    verify(history).trends(anyInt(), any());
+    verify(teams).notifyDigest(week, "https://rca.example.com");
+  }
+
+  @Test
+  void postScheduled_withOnlyTeams_postsToTeams() {
+    TeamsNotifier teams = mock(TeamsNotifier.class);
+    digest.setTeams(teams);
+    IncidentTrends week = busyWeek();
+    when(slack.isEnabled()).thenReturn(false);
+    when(teams.isEnabled()).thenReturn(true);
+    when(history.trends(SlackDigest.DAYS, ZoneId.of("UTC"))).thenReturn(week);
+
+    digest.postScheduled();
+
+    verify(slack, never()).notifyDigest(any());
+    verify(teams).notifyDigest(week, null);
+  }
+
+  @Test
+  void postScheduled_withTeamsOff_postsNothingThere() {
+    TeamsNotifier teams = mock(TeamsNotifier.class);
+    digest.setTeams(teams);
+    when(slack.isEnabled()).thenReturn(false);
+    when(teams.isEnabled()).thenReturn(false);
+
+    digest.postScheduled();
+
+    verify(teams, never()).notifyDigest(any(), any());
+    verify(history, never()).trends(anyInt(), any());
+  }
+
+  @Test
+  void renderTeams_writesTheCardAsJson() {
+    TeamsNotifier teams = new TeamsNotifier(properties, history);
+    digest.setTeams(teams);
+    when(history.trends(7, ZoneOffset.UTC)).thenReturn(busyWeek());
+
+    String json = digest.renderTeams(7, ZoneOffset.UTC);
+
+    assertThat(json)
+        .contains("\"type\":\"AdaptiveCard\"")
+        .contains("Incident digest, Dec 11 to Dec 17 (UTC)")
+        .contains("Hikari pool timeout & retries");
+  }
+
+  @Test
+  void renderTeams_withoutTeams_fails() {
+    assertThatThrownBy(() -> digest.renderTeams(7, ZoneOffset.UTC))
+        .isInstanceOf(IllegalStateException.class);
+  }
 }
