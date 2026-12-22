@@ -6,6 +6,9 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.rca.agent.config.RcaProperties;
 import com.rca.agent.history.AnalysisHistoryService;
 import com.rca.agent.history.FeedbackVerdict;
+import com.rca.agent.history.IncidentTrends;
+import com.rca.agent.history.IncidentTrends.HotFile;
+import com.rca.agent.history.IncidentTrends.RecurringIncident;
 import com.rca.agent.history.SimilarAnalysis;
 import com.rca.agent.model.RcaResponse;
 import java.io.IOException;
@@ -16,8 +19,10 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -29,7 +34,8 @@ import org.springframework.stereotype.Component;
  * <p>Each post is an Adaptive Card, the format that both a Teams Workflows webhook ("Post to a
  * channel when a webhook request is received") and an older incoming webhook accept. Like the Slack
  * post, a result names up to {@value #MAX_SEEN_BEFORE} past incidents that read like it and links
- * to the alert and, when {@code RCA_PUBLIC_URL} is set, the postmortem draft.
+ * to the alert and, when {@code RCA_PUBLIC_URL} is set, the postmortem draft. The weekly incident
+ * digest is posted here too, on the Slack digest's schedule.
  */
 @Component
 public class TeamsNotifier {
@@ -113,6 +119,95 @@ public class TeamsNotifier {
     addLink(actions, "Open the alert", event.link());
     if (actions.isEmpty()) card.remove("actions");
     return post(card);
+  }
+
+  /**
+   * Posts the incident digest.
+   *
+   * @param trends the incidents to sum up
+   * @param publicUrl where people reach this service (https), for links; may be blank
+   * @return whether Teams accepted the post
+   */
+  public boolean notifyDigest(IncidentTrends trends, String publicUrl) {
+    if (!isEnabled()) return false;
+    return post(digestCard(trends, publicUrl));
+  }
+
+  /**
+   * Writes the incident digest as an Adaptive Card: counts by severity and source, incidents that
+   * keep coming back and files that keep coming up, as in the Slack digest.
+   *
+   * @param trends the incidents to sum up
+   * @param publicUrl where people reach this service (https), for links; may be blank
+   * @return the card
+   */
+  ObjectNode digestCard(IncidentTrends trends, String publicUrl) {
+    ObjectNode card = card();
+    ArrayNode body = (ArrayNode) card.get("body");
+    String window = SlackDigest.window(trends);
+    heading(body, window.isEmpty() ? "Incident digest" : "Incident digest, " + window);
+    String root = SlackDigest.root(publicUrl);
+    if (trends.total() == 0) {
+      text(body, "No incidents were analyzed.");
+    } else {
+      ArrayNode facts = body.addObject().put("type", "FactSet").putArray("facts");
+      fact(facts, "Incidents", String.valueOf(trends.total()));
+      fact(facts, "By severity", counts(trends.bySeverity()));
+      fact(facts, "By source", counts(trends.bySource()));
+      addRecurring(body, trends, root);
+      addHotFiles(body, trends.hotFiles());
+    }
+    ArrayNode actions = card.putArray("actions");
+    addLink(actions, "Open RCA Agent", root == null ? null : root + "/");
+    if (actions.isEmpty()) card.remove("actions");
+    return card;
+  }
+
+  private static void addRecurring(ArrayNode body, IncidentTrends trends, String root) {
+    List<RecurringIncident> recurring = trends.recurring();
+    if (recurring == null || recurring.isEmpty()) return;
+    heading(body, "Keeps coming back");
+    ZoneId zone = SlackDigest.zoneOf(trends);
+    for (RecurringIncident r : recurring.stream().limit(SlackDigest.MAX_ITEMS).toList()) {
+      StringBuilder line = new StringBuilder("- ");
+      line.append(plain(shorten(r.issueDescription(), MAX_PAST_FIELD)));
+      line.append(" — ").append(r.count()).append(" times");
+      if (r.lastSeen() != null) {
+        line.append(", last ").append(SlackDigest.DAY.format(r.lastSeen().atZone(zone)));
+      }
+      if (r.analysisIds() != null && !r.analysisIds().isEmpty()) {
+        String newest = r.analysisIds().getFirst();
+        if (root == null) {
+          line.append(" (").append(plain(newest)).append(')');
+        } else {
+          String id = URLEncoder.encode(newest, StandardCharsets.UTF_8);
+          line.append(" ([latest postmortem draft](")
+              .append(root)
+              .append("/api/v1/rca/analyses/")
+              .append(id)
+              .append("/postmortem))");
+        }
+      }
+      body.addObject().put("type", "TextBlock").put("text", line.toString()).put("wrap", true);
+    }
+  }
+
+  private static void addHotFiles(ArrayNode body, List<HotFile> hotFiles) {
+    if (hotFiles == null || hotFiles.isEmpty()) return;
+    heading(body, "Files that keep coming up");
+    for (HotFile f : hotFiles.stream().limit(SlackDigest.MAX_ITEMS).toList()) {
+      text(body, "- " + f.path() + " — " + f.incidents() + " incidents");
+    }
+  }
+
+  private static String counts(Map<String, Integer> counts) {
+    if (counts == null) return null;
+    StringBuilder sb = new StringBuilder();
+    for (Map.Entry<String, Integer> e : counts.entrySet()) {
+      if (!sb.isEmpty()) sb.append(", ");
+      sb.append(e.getValue()).append(' ').append(e.getKey());
+    }
+    return sb.toString();
   }
 
   /** Names past incidents that read like this one, so the team can see a problem coming back. */

@@ -11,13 +11,19 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.rca.agent.config.RcaProperties;
 import com.rca.agent.history.AnalysisHistoryService;
 import com.rca.agent.history.FeedbackVerdict;
+import com.rca.agent.history.IncidentTrends;
+import com.rca.agent.history.IncidentTrends.DayCount;
+import com.rca.agent.history.IncidentTrends.HotFile;
+import com.rca.agent.history.IncidentTrends.RecurringIncident;
 import com.rca.agent.model.RcaRequest;
 import com.rca.agent.model.RcaResponse;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
 import okhttp3.mockwebserver.RecordedRequest;
@@ -224,6 +230,95 @@ class TeamsNotifierTest {
   }
 
   /** Lets tests post to the plain-http mock server. */
+  private static IncidentTrends digestWeek(int total, List<RecurringIncident> recurring) {
+    List<DayCount> days = new ArrayList<>();
+    for (int d = 11; d <= 17; d++) days.add(new DayCount("2026-12-" + d, 0, Map.of()));
+    Map<String, Integer> bySeverity = new LinkedHashMap<>();
+    if (total > 0) {
+      bySeverity.put("CRITICAL", 1);
+      bySeverity.put("HIGH", total - 1);
+    }
+    return new IncidentTrends(
+        Instant.parse("2026-12-11T00:00:00Z"),
+        Instant.parse("2026-12-18T00:00:00Z"),
+        "UTC",
+        7,
+        total,
+        bySeverity,
+        total == 0 ? Map.of() : Map.of("sentry", total),
+        days,
+        total == 0
+            ? List.of()
+            : List.of(new HotFile("src/Pool.java", 3, Instant.EPOCH, List.of("a", "b"))),
+        recurring);
+  }
+
+  @Test
+  void notifyDigest_postsCountsRecurringIncidentsAndFiles() throws Exception {
+    server.enqueue(new MockResponse().setResponseCode(202));
+    Instant last = Instant.parse("2026-12-16T09:00:00Z");
+    RecurringIncident pool =
+        new RecurringIncident(
+            "Pool timeout, see [this](https://evil.example.com)",
+            "HIGH",
+            3,
+            last,
+            last,
+            List.of("id 1", "older"));
+
+    assertThat(teams(null).notifyDigest(digestWeek(4, List.of(pool)), "https://rca.example.com/"))
+        .isTrue();
+
+    JsonNode card = postedCard();
+    assertThat(texts(card))
+        .containsExactly(
+            "Incident digest, Dec 11 to Dec 17 (UTC)",
+            "",
+            "Keeps coming back",
+            "- Pool timeout, see [this] (https://evil.example.com) — 3 times, last Dec 16"
+                + " ([latest postmortem draft]"
+                + "(https://rca.example.com/api/v1/rca/analyses/id+1/postmortem))",
+            "Files that keep coming up",
+            "- src/Pool.java — 3 incidents");
+    JsonNode facts = card.path("body").path(1).path("facts");
+    assertThat(facts.path(0).path("value").asText()).isEqualTo("4");
+    assertThat(facts.path(1).path("value").asText()).isEqualTo("1 CRITICAL, 3 HIGH");
+    assertThat(facts.path(2).path("value").asText()).isEqualTo("4 sentry");
+    assertThat(actions(card)).containsExactly("Open RCA Agent https://rca.example.com/");
+  }
+
+  @Test
+  void notifyDigest_quietWeekWithoutPublicUrl() throws Exception {
+    server.enqueue(new MockResponse().setResponseCode(202));
+
+    assertThat(teams(null).notifyDigest(digestWeek(0, List.of()), null)).isTrue();
+
+    JsonNode card = postedCard();
+    assertThat(texts(card))
+        .containsExactly("Incident digest, Dec 11 to Dec 17 (UTC)", "No incidents were analyzed.");
+    assertThat(card.has("actions")).isFalse();
+  }
+
+  @Test
+  void digestCard_withoutPublicUrl_namesTheAnalysisInstead() {
+    Instant last = Instant.parse("2026-12-16T09:00:00Z");
+    RecurringIncident pool =
+        new RecurringIncident("Pool timeout", "HIGH", 2, last, last, List.of("id-1"));
+
+    JsonNode card = teams(null).digestCard(digestWeek(2, List.of(pool)), "http://plain.example");
+
+    assertThat(texts(card)).contains("- Pool timeout — 2 times, last Dec 16 (id-1)");
+    assertThat(card.has("actions")).isFalse();
+  }
+
+  @Test
+  void notifyDigest_whenOff_postsNothing() {
+    TeamsNotifier teams = new TeamsNotifier(properties, null);
+
+    assertThat(teams.notifyDigest(digestWeek(0, List.of()), null)).isFalse();
+    assertThat(server.getRequestCount()).isZero();
+  }
+
   private static final class TestableTeams extends TeamsNotifier {
     TestableTeams(RcaProperties properties, String url, AnalysisHistoryService history) {
       super(properties, history);

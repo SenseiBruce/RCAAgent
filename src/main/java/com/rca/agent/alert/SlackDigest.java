@@ -19,6 +19,7 @@ import java.util.Locale;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.SchedulingConfigurer;
 import org.springframework.scheduling.config.CronTask;
 import org.springframework.scheduling.config.ScheduledTaskRegistrar;
@@ -26,9 +27,10 @@ import org.springframework.scheduling.support.CronTrigger;
 import org.springframework.stereotype.Component;
 
 /**
- * A digest of the past week's incidents for Slack: how many, by severity and source, incidents that
- * keep coming back and files that keep coming up. It is posted on {@code SLACK_DIGEST_CRON} when
- * that and {@code SLACK_WEBHOOK_URL} are set.
+ * A digest of the past week's incidents: how many, by severity and source, incidents that keep
+ * coming back and files that keep coming up. It is posted on {@code SLACK_DIGEST_CRON} to Slack
+ * when {@code SLACK_WEBHOOK_URL} is set and to Microsoft Teams, as an Adaptive Card, when {@code
+ * TEAMS_WEBHOOK_URL} is set.
  */
 @Component
 public class SlackDigest implements SchedulingConfigurer {
@@ -40,12 +42,13 @@ public class SlackDigest implements SchedulingConfigurer {
   static final int MAX_ITEMS = 5;
 
   private static final int MAX_TEXT = 140;
-  private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH);
+  static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH);
   private static final Logger log = LoggerFactory.getLogger(SlackDigest.class);
 
   private final RcaProperties properties;
   private final AnalysisHistoryService history;
   private final SlackNotifier slack;
+  private TeamsNotifier teams;
 
   public SlackDigest(
       RcaProperties properties, AnalysisHistoryService history, SlackNotifier slack) {
@@ -71,17 +74,65 @@ public class SlackDigest implements SchedulingConfigurer {
     log.info("Incident digest scheduled for '{}' in {}", cron.strip(), zone);
   }
 
-  /** Posts the digest on schedule; a failure is logged, never thrown. */
+  /**
+   * Sets where the digest is also posted to Microsoft Teams; without it, it goes to Slack only.
+   *
+   * @param teams the Teams notifier, which posts nothing until {@code TEAMS_WEBHOOK_URL} is set
+   */
+  @Autowired(required = false)
+  public void setTeams(TeamsNotifier teams) {
+    this.teams = teams;
+  }
+
+  /** Posts the digest on schedule to Slack and Teams; a failure is logged, never thrown. */
   void postScheduled() {
-    if (!slack.isEnabled()) {
-      log.warn("SLACK_DIGEST_CRON is set but SLACK_WEBHOOK_URL is not; no digest posted");
+    boolean toSlack = slack.isEnabled();
+    boolean toTeams = teams != null && teams.isEnabled();
+    if (!toSlack && !toTeams) {
+      log.warn(
+          "SLACK_DIGEST_CRON is set but neither SLACK_WEBHOOK_URL nor TEAMS_WEBHOOK_URL is;"
+              + " no digest posted");
       return;
     }
+    IncidentTrends trends;
     try {
-      if (!post(DAYS, zone())) log.warn("Slack did not accept the incident digest");
+      trends = history.trends(DAYS, zone());
     } catch (RuntimeException e) {
       log.warn("Could not post the incident digest: {}", e.getMessage());
+      return;
     }
+    String publicUrl = settings().getPublicUrl();
+    if (toSlack) {
+      try {
+        if (!slack.notifyDigest(render(trends, publicUrl))) {
+          log.warn("Slack did not accept the incident digest");
+        }
+      } catch (RuntimeException e) {
+        log.warn("Could not post the incident digest to Slack: {}", e.getMessage());
+      }
+    }
+    if (toTeams) {
+      try {
+        if (!teams.notifyDigest(trends, publicUrl)) {
+          log.warn("Teams did not accept the incident digest");
+        }
+      } catch (RuntimeException e) {
+        log.warn("Could not post the incident digest to Teams: {}", e.getMessage());
+      }
+    }
+  }
+
+  /**
+   * Writes the digest for the given days as the Adaptive Card that Teams is sent.
+   *
+   * @param days days to cover, up to and including today (1 to 90)
+   * @param zone time zone the days are counted in
+   * @return the card as JSON
+   * @throws IllegalStateException when Teams posts are not available in this service
+   */
+  public String renderTeams(int days, ZoneId zone) {
+    if (teams == null) throw new IllegalStateException("Teams posts are not available");
+    return teams.digestCard(history.trends(days, zone), settings().getPublicUrl()).toString();
   }
 
   /**
@@ -193,17 +244,29 @@ public class SlackDigest implements SchedulingConfigurer {
 
   /** Describes the window, such as {@code , Dec 11 to Dec 17 (UTC)}. */
   private static String period(IncidentTrends trends) {
+    String window = window(trends);
+    return window.isEmpty() ? "" : ", " + escape(window);
+  }
+
+  /**
+   * Describes the window, such as {@code Dec 11 to Dec 17 (UTC)}, or returns an empty string when
+   * it has no days.
+   *
+   * @param trends the incidents summed up
+   * @return the window, as plain text
+   */
+  static String window(IncidentTrends trends) {
     List<DayCount> days = trends.perDay();
     if (days == null || days.isEmpty()) return "";
     LocalDate first = LocalDate.parse(days.getFirst().date());
     LocalDate last = LocalDate.parse(days.getLast().date());
     String range =
         first.equals(last) ? DAY.format(first) : DAY.format(first) + " to " + DAY.format(last);
-    return ", " + range + " (" + escape(trends.zone()) + ")";
+    return range + " (" + trends.zone() + ")";
   }
 
   /** The zone the trends' days were counted in, so dates match the window; UTC if unknown. */
-  private static ZoneId zoneOf(IncidentTrends trends) {
+  static ZoneId zoneOf(IncidentTrends trends) {
     try {
       return trends.zone() == null ? ZoneOffset.UTC : ZoneId.of(trends.zone());
     } catch (DateTimeException e) {
@@ -220,7 +283,7 @@ public class SlackDigest implements SchedulingConfigurer {
     return sb.toString();
   }
 
-  private static String root(String publicUrl) {
+  static String root(String publicUrl) {
     if (publicUrl == null || !publicUrl.startsWith("https://")) return null;
     return publicUrl.endsWith("/") ? publicUrl.substring(0, publicUrl.length() - 1) : publicUrl;
   }

@@ -170,6 +170,13 @@ paths:
           description: Time zone the days are counted in; SLACK_DIGEST_ZONE by default
           schema:
             type: string
+        - in: query
+          name: format
+          description: slack for Slack's text format, or teams for the Adaptive Card that Teams is sent
+          schema:
+            type: string
+            enum: [slack, teams]
+            default: slack
       responses:
         "200":
           description: The digest
@@ -177,8 +184,11 @@ paths:
             text/plain:
               schema:
                 type: string
+            application/json:
+              schema:
+                type: object
         "400":
-          description: Unknown time zone or non-numeric days
+          description: Unknown time zone or format, or non-numeric days
   /api/v1/rca/analyses/trends:
     get:
       summary: Incident trends, hot files and recurring incidents

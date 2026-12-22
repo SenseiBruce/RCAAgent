@@ -14,6 +14,7 @@
 
 ### Added
 
+- The weekly incident digest is posted to Microsoft Teams too, as an Adaptive Card, when `TEAMS_WEBHOOK_URL` is set (on `SLACK_DIGEST_CRON`, with or without Slack); preview it with `GET /api/v1/rca/analyses/digest?format=teams`
 - Microsoft Teams posts of alert results (`TEAMS_WEBHOOK_URL`, a Teams Workflows or incoming webhook): an Adaptive Card with the issue, severity, root cause, first step and past incidents that read alike, with buttons to the alert and the postmortem draft; failed analyses are posted with their reason
 - `GET /api/v1/rca/analyses/export` downloads saved analyses as CSV (the list's filters plus `days`, up to 10000 rows) for spreadsheets and incident reviews; fields that a spreadsheet would run as a formula get a leading `'`
 - Secrets in logs and the issue description (API keys, tokens, passwords, JWTs, private keys, credentials in URLs) are masked as `[REDACTED:<kind>]` before they are sent to the LLM or written to this service's log; `RCA_REDACT_SECRETS=false` turns it off
