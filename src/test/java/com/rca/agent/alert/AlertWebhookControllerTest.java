@@ -82,6 +82,25 @@ class AlertWebhookControllerTest {
   }
 
   @Test
+  void gitlab_passesEventTokenAndBody() throws Exception {
+    when(alertService.handleGitLab(
+            eq("Pipeline Hook"),
+            eq("t"),
+            argThat(b -> "{\"object_kind\":\"pipeline\"}".equals(new String(b, UTF_8)))))
+        .thenReturn(new WebhookResult(202, Map.of("status", "accepted", "source", "gitlab-ci")));
+
+    mockMvc
+        .perform(
+            post("/api/v1/rca/webhooks/gitlab")
+                .header("X-Gitlab-Event", "Pipeline Hook")
+                .header("X-Gitlab-Token", "t")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"object_kind\":\"pipeline\"}"))
+        .andExpect(status().isAccepted())
+        .andExpect(jsonPath("$.source").value("gitlab-ci"));
+  }
+
+  @Test
   void opsgenie_passesAuthorizationAndBody() throws Exception {
     when(alertService.handleOpsgenie(
             eq("Bearer t"), argThat(b -> "{\"action\":\"Create\"}".equals(new String(b, UTF_8)))))

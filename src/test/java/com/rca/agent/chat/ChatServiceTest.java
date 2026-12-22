@@ -16,6 +16,7 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -270,6 +271,69 @@ class ChatServiceTest {
 
     assertThat(response.message()).isEqualTo("On it.");
     verify(llmProvider).analyze(anyString());
+  }
+
+  @Test
+  void chat_secretsInMessage_maskedBeforeLlmAndInLaterTurns() {
+    when(llmProvider.analyze(anyString())).thenReturn("Looking.", "Still looking.");
+
+    ChatResponse first =
+        chatService.chat(
+            new ChatRequest(
+                "login fails: password=hunter2 key AKIAIOSFODNN7EXAMPLE"
+                    + " db postgres://app:s3cretPw@db:5432/shop",
+                null));
+    chatService.chat(new ChatRequest("anything else?", first.sessionId()));
+
+    ArgumentCaptor<String> prompts = ArgumentCaptor.forClass(String.class);
+    verify(llmProvider, times(2)).analyze(prompts.capture());
+    for (String prompt : prompts.getAllValues()) {
+      assertThat(prompt)
+          .contains("password=[REDACTED:secret]")
+          .contains("[REDACTED:aws-key]")
+          .contains("postgres://[REDACTED:url-credentials]@db:5432/shop")
+          .doesNotContain("hunter2")
+          .doesNotContain("AKIAIOSFODNN7EXAMPLE")
+          .doesNotContain("s3cretPw");
+    }
+  }
+
+  @Test
+  void chat_secretsInMessage_keptWhenRedactionOff() {
+    properties.getLog().setRedactSecrets(false);
+    when(llmProvider.analyze(anyString())).thenReturn("Looking.");
+
+    chatService.chat(new ChatRequest("login fails: password=hunter2", null));
+
+    assertThat(lastPrompt()).contains("password=hunter2");
+  }
+
+  @Test
+  void chat_embeddedTokenAndOtherSecrets_tokenTakenOutRestMasked() {
+    when(llmProvider.analyze(anyString())).thenReturn("On it.");
+
+    chatService.chat(
+        new ChatRequest("fix it ghp_embeddedSecretTokenXX, logs say api_key=abc123XYZ", null));
+
+    assertThat(lastPrompt())
+        .contains("api_key=[REDACTED:secret]")
+        .doesNotContain("abc123XYZ")
+        .doesNotContain("ghp_embeddedSecretTokenXX");
+  }
+
+  @Test
+  void chat_ordinaryMessage_unchanged() {
+    when(llmProvider.analyze(anyString())).thenReturn("Ok.");
+
+    chatService.chat(new ChatRequest("max_tokens=4096, token: expired in PasswordPolicy", null));
+
+    assertThat(lastPrompt()).contains("USER: max_tokens=4096, token: expired in PasswordPolicy");
+  }
+
+  private String lastPrompt() {
+    ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
+    verify(llmProvider, atLeastOnce()).analyze(prompt.capture());
+    return prompt.getValue();
   }
 
   @Test
