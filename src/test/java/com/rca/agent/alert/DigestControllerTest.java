@@ -48,4 +48,25 @@ class DigestControllerTest {
         .perform(get("/api/v1/rca/analyses/digest").param("tz", "Mars/Olympus"))
         .andExpect(status().isBadRequest());
   }
+
+  @Test
+  void digest_teamsFormat_returnsTheCardAsJson() throws Exception {
+    when(digest.zone()).thenReturn(ZoneOffset.UTC);
+    when(digest.renderTeams(7, ZoneOffset.UTC)).thenReturn("{\"type\":\"AdaptiveCard\"}");
+
+    mockMvc
+        .perform(get("/api/v1/rca/analyses/digest").param("format", "teams"))
+        .andExpect(status().isOk())
+        .andExpect(content().contentTypeCompatibleWith("application/json"))
+        .andExpect(content().json("{\"type\":\"AdaptiveCard\"}"));
+  }
+
+  @Test
+  void digest_unknownFormat_returns400() throws Exception {
+    when(digest.zone()).thenReturn(ZoneOffset.UTC);
+
+    mockMvc
+        .perform(get("/api/v1/rca/analyses/digest").param("format", "xml"))
+        .andExpect(status().isBadRequest());
+  }
 }

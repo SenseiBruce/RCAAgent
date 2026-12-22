@@ -120,7 +120,7 @@ See [`.env.example`](.env.example) for every environment variable. Common values
 | `SENTRY_REPO_URL` / `SENTRY_REPO_BRANCH` | Repository and branch to analyze for Sentry alerts | `GIT_REPO_URL`, default branch |
 | `SLACK_WEBHOOK_URL` | Slack incoming webhook (https) that receives each alert's result | empty (off) |
 | `RCA_PUBLIC_URL` | Where people reach this service (https), such as `https://rca.example.com`; Slack posts then link to each analysis's postmortem draft | empty |
-| `SLACK_DIGEST_CRON` | When to post the weekly incident digest to Slack, as a Spring cron expression such as `0 0 9 * * MON` | empty (off) |
+| `SLACK_DIGEST_CRON` | When to post the weekly incident digest to Slack and Teams, as a Spring cron expression such as `0 0 9 * * MON` | empty (off) |
 | `SLACK_DIGEST_ZONE` | Time zone of the digest's schedule and of the days it counts, such as `Asia/Kolkata` | `UTC` |
 | `TEAMS_WEBHOOK_URL` | Microsoft Teams webhook (https) that receives each alert's result, from a Teams Workflows "Post to a channel when a webhook request is received" flow or an older incoming webhook | empty (off) |
 | `RCA_EVAL_ENABLED` | Turn on the evaluation API (each case is a real LLM call) | `false` |
@@ -326,15 +326,16 @@ Repeats are skipped: when the same alert started an analysis within `RCA_ALERTS_
 
 ### Microsoft Teams
 
-To get alert results in a Teams channel, create a webhook for it and set `TEAMS_WEBHOOK_URL`: in Teams, open the channel's Workflows and pick "Post to a channel when a webhook request is received" (or use an older incoming webhook connector), then copy the URL it shows. Each result is posted as an Adaptive Card with the issue, severity, root cause, first step and up to two past incidents that read like it, with buttons to open the alert and, when `RCA_PUBLIC_URL` is set, the postmortem draft; an analysis that fails is posted with its reason. Teams works alongside Slack or on its own. Alert text can't add links of its own to the card. The weekly digest still goes to Slack only.
+To get alert results in a Teams channel, create a webhook for it and set `TEAMS_WEBHOOK_URL`: in Teams, open the channel's Workflows and pick "Post to a channel when a webhook request is received" (or use an older incoming webhook connector), then copy the URL it shows. Each result is posted as an Adaptive Card with the issue, severity, root cause, first step and up to two past incidents that read like it, with buttons to open the alert and, when `RCA_PUBLIC_URL` is set, the postmortem draft; an analysis that fails is posted with its reason. Teams works alongside Slack or on its own. Alert text can't add links of its own to the card. The weekly digest is posted to Teams too (see below).
 
-### Weekly Slack digest
+### Weekly Slack and Teams digest
 
-Set `SLACK_DIGEST_CRON` (with `SLACK_WEBHOOK_URL`) and the service posts a digest of the last 7 days' incidents to Slack on that schedule: how many were analyzed by severity and by source, up to five incidents that keep coming back (with how often and when last), and up to five files that keep coming up. With `RCA_PUBLIC_URL` set, each recurring incident links to its latest postmortem draft. The schedule is a Spring cron expression (seconds first) in `SLACK_DIGEST_ZONE`, which also decides where each day starts; an invalid expression stops startup with a message naming the setting.
+Set `SLACK_DIGEST_CRON` (with `SLACK_WEBHOOK_URL`, `TEAMS_WEBHOOK_URL` or both) and the service posts a digest of the last 7 days' incidents to Slack and to Teams, as an Adaptive Card, on that schedule: how many were analyzed by severity and by source, up to five incidents that keep coming back (with how often and when last), and up to five files that keep coming up. With `RCA_PUBLIC_URL` set, each recurring incident links to its latest postmortem draft. The schedule is a Spring cron expression (seconds first) in `SLACK_DIGEST_ZONE`, which also decides where each day starts; an invalid expression stops startup with a message naming the setting.
 
 ```bash
 SLACK_DIGEST_CRON='0 0 9 * * MON' SLACK_DIGEST_ZONE=Asia/Kolkata   # Mondays 9 AM IST
 curl -s 'http://localhost:8080/api/v1/rca/analyses/digest?days=7'  # preview it
+curl -s 'http://localhost:8080/api/v1/rca/analyses/digest?format=teams'  # the Teams card, as JSON
 ```
 
 ### Evaluation set
