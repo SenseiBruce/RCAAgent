@@ -136,9 +136,9 @@ Machine-readable schema: [docs/openapi.yaml](docs/openapi.yaml). Request bodies 
 | Method | Path | Description |
 |--------|------|-------------|
 | `POST` | `/api/v1/rca/analyze` | Root cause analysis (`issueDescription` required) |
-| `GET` | `/api/v1/rca/analyses` | Saved analyses, newest first (`q`, `severity`, `feedback`, `limit`) |
+| `GET` | `/api/v1/rca/analyses` | Saved analyses, newest first (`q`, `severity`, `feedback`, `source`, `repo`, `commit`, `limit`) |
 | `GET` | `/api/v1/rca/analyses/stats` | How many analyses were reviewed and how many were right |
-| `GET` | `/api/v1/rca/analyses/export` | Saved analyses as a CSV file (`q`, `severity`, `feedback`, `days`, `limit` up to 10000, default 1000) |
+| `GET` | `/api/v1/rca/analyses/export` | Saved analyses as a CSV file (`q`, `severity`, `feedback`, `source`, `repo`, `commit`, `days`, `limit` up to 10000, default 1000) |
 | `GET` | `/api/v1/rca/analyses/digest` | The weekly incident digest posted to Slack, as text (`days`, default 7; `tz`) |
 | `GET` | `/api/v1/rca/analyses/trends` | Incidents per day, severity and source, files that keep coming up, and incidents that keep coming back (`days`, default 14; `tz`, default UTC) |
 | `GET` | `/api/v1/rca/analyses/{id}` | One saved analysis in full |
@@ -209,6 +209,13 @@ curl -s 'http://localhost:8080/api/v1/rca/analyses?q=login&severity=HIGH&limit=1
 curl -s http://localhost:8080/api/v1/rca/analyses/<analysisId>
 ```
 
+Narrow the list down by what started an analysis (`source`, such as `sentry`, `chat` or `github-actions`), by repository (`repo`, any part of its path or URL, such as `acme/shop`), or by commit (`commit`, a hash or its first 4 or more hex digits). The commit filter finds every analysis that named that commit as a suspect or related commit, so after a bad deploy you can see all the incidents a change was blamed for. The CSV export takes the same filters.
+
+```bash
+curl -s 'http://localhost:8080/api/v1/rca/analyses?commit=1a2b3c4d'
+curl -s 'http://localhost:8080/api/v1/rca/analyses?source=pagerduty&repo=acme/shop'
+```
+
 To keep history from growing forever, set `RCA_HISTORY_MAX_AGE` (for example `90d` or `720h`): analyses older than that are deleted on startup, when a new one is saved, and once an hour, files included. `RCA_HISTORY_MAX_ENTRIES` still applies on top. To delete one analysis now, for example one whose issue description holds something that shouldn't be kept, set `RCA_HISTORY_DELETE_TOKEN` to a long random value and send it as a bearer token:
 
 ```bash
@@ -235,7 +242,7 @@ curl -s http://localhost:8080/api/v1/rca/analyses/stats
 
 `accuracy` counts a partly correct analysis as half right, and is `null` until something is reviewed. Wrong analyses with a note are good candidates for new evaluation cases.
 
-To take analyses into a spreadsheet or an incident review, export them as CSV, newest first, with the same filters as the list plus `days` (only analyses saved in the last that many days):
+To take analyses into a spreadsheet or an incident review, export them as CSV, newest first, with the same filters as the list (`source`, `repo` and `commit` too) plus `days` (only analyses saved in the last that many days):
 
 ```bash
 curl -s -OJ 'http://localhost:8080/api/v1/rca/analyses/export?days=30&severity=HIGH'

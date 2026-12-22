@@ -85,6 +85,22 @@ paths:
           schema:
             type: string
         - in: query
+          name: source
+          description: What started the analysis, such as api, chat, sentry, github-actions or gitlab-ci (case-insensitive)
+          schema:
+            type: string
+        - in: query
+          name: repo
+          description: Text to find in the analysis's repository path or URL, such as acme/shop; a trailing .git or / is ignored (case-insensitive)
+          schema:
+            type: string
+        - in: query
+          name: commit
+          description: A commit hash, or its first 4 to 40 hex digits, that the analysis named as a suspect or related commit
+          schema:
+            type: string
+            pattern: "^[0-9a-fA-F]{4,40}$"
+        - in: query
           name: limit
           schema:
             type: integer
@@ -130,6 +146,22 @@ paths:
             type: string
             enum: [correct, partial, wrong, reviewed, none]
         - in: query
+          name: source
+          description: As for the list
+          schema:
+            type: string
+        - in: query
+          name: repo
+          description: As for the list
+          schema:
+            type: string
+        - in: query
+          name: commit
+          description: As for the list
+          schema:
+            type: string
+            pattern: "^[0-9a-fA-F]{4,40}$"
+        - in: query
           name: days
           description: Only analyses saved in the last this many days
           schema:
@@ -154,7 +186,7 @@ paths:
               schema:
                 type: string
         "400":
-          description: Unknown feedback filter or days out of range
+          description: Unknown feedback filter, a commit that isn't a hash, or days out of range
   /api/v1/rca/analyses/digest:
     get:
       summary: The incident digest that SLACK_DIGEST_CRON posts to Slack, in Slack's text format

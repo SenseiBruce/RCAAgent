@@ -14,6 +14,7 @@
 
 ### Added
 
+- Saved analyses can be filtered by `source` (what started them), `repo` (part of the repository path or URL) and `commit` (a hash or its first 4+ hex digits that the analysis named as a suspect or related commit), in `GET /api/v1/rca/analyses` and the CSV export, so you can list every incident a commit was blamed for
 - The weekly incident digest is posted to Microsoft Teams too, as an Adaptive Card, when `TEAMS_WEBHOOK_URL` is set (on `SLACK_DIGEST_CRON`, with or without Slack); preview it with `GET /api/v1/rca/analyses/digest?format=teams`
 - Microsoft Teams posts of alert results (`TEAMS_WEBHOOK_URL`, a Teams Workflows or incoming webhook): an Adaptive Card with the issue, severity, root cause, first step and past incidents that read alike, with buttons to the alert and the postmortem draft; failed analyses are posted with their reason
 - GitLab CI pipeline webhook (`/api/v1/rca/webhooks/gitlab`, `GITLAB_WEBHOOK_TOKEN` checked against `X-Gitlab-Token`): each failed pipeline starts an analysis of its project and branch, with the pipeline and every failed job (stage, failure reason, runner) as log lines; retries and repeat failures of the same commit are skipped

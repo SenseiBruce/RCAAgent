@@ -29,7 +29,7 @@ import org.springframework.web.bind.annotation.RestController;
  *
  * <ul>
  *   <li>{@code GET /api/v1/rca/analyses} — newest first, with optional {@code q}, {@code severity},
- *       {@code feedback} and {@code limit}
+ *       {@code feedback}, {@code source}, {@code repo}, {@code commit} and {@code limit}
  *   <li>{@code GET /api/v1/rca/analyses/stats} — how many analyses were reviewed, and how many of
  *       those were right
  *   <li>{@code GET /api/v1/rca/analyses/export} — saved analyses as a CSV file, with the list's
@@ -73,6 +73,10 @@ public class HistoryController {
    * @param severity optional severity filter, such as {@code HIGH}
    * @param feedback optional review filter: {@code correct}, {@code partial}, {@code wrong}, {@code
    *     reviewed} or {@code none}
+   * @param source optional: what started the analysis, such as {@code sentry} or {@code chat}
+   * @param repo optional text to find in the analysis's repository, such as {@code acme/shop}
+   * @param commit optional commit hash, or its first 4 or more hex digits, that the analysis named
+   *     as a suspect or related commit
    * @param limit page size (1 to 100, default 20)
    * @return matching analyses as summaries
    */
@@ -81,8 +85,12 @@ public class HistoryController {
       @RequestParam(required = false) String q,
       @RequestParam(required = false) String severity,
       @RequestParam(required = false) String feedback,
+      @RequestParam(required = false) String source,
+      @RequestParam(required = false) String repo,
+      @RequestParam(required = false) String commit,
       @RequestParam(defaultValue = "20") int limit) {
-    return ResponseEntity.ok(history.search(q, severity, feedback, limit));
+    AnalysisFilter filter = new AnalysisFilter(q, severity, feedback, source, repo, commit);
+    return ResponseEntity.ok(history.search(filter, limit));
   }
 
   /**
@@ -121,6 +129,9 @@ public class HistoryController {
    * @param q optional text to find in the issue description or root cause
    * @param severity optional severity filter, such as {@code HIGH}
    * @param feedback optional review filter, as for the list
+   * @param source optional source, as for the list
+   * @param repo optional repository text, as for the list
+   * @param commit optional commit hash, as for the list
    * @param days optional: only analyses saved in the last this many days (1 to 3650)
    * @param limit most rows (1 to 10000, default 1000)
    * @return the CSV, as a download
@@ -130,9 +141,13 @@ public class HistoryController {
       @RequestParam(required = false) String q,
       @RequestParam(required = false) String severity,
       @RequestParam(required = false) String feedback,
+      @RequestParam(required = false) String source,
+      @RequestParam(required = false) String repo,
+      @RequestParam(required = false) String commit,
       @RequestParam(required = false) Integer days,
       @RequestParam(defaultValue = "1000") int limit) {
-    List<AnalysisRecord> records = history.export(q, severity, feedback, days, limit);
+    AnalysisFilter filter = new AnalysisFilter(q, severity, feedback, source, repo, commit);
+    List<AnalysisRecord> records = history.export(filter, days, limit);
     ContentDisposition disposition =
         ContentDisposition.attachment().filename(AnalysisCsv.fileName()).build();
     return ResponseEntity.ok()
