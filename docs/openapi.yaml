@@ -12,6 +12,82 @@ paths:
       responses:
         "200":
           description: Service is running
+  /api/v1/rca/status:
+    get:
+      summary: Setup status
+      description: What the service is set up to do (LLM provider and model, whether its key is set, history storage, which alert webhooks and notification targets are on, alert queue use) and the settings that would make analyses fail. Holds no secret, URL or path. Always 200; `ready` is false when `problems` is not empty.
+      responses:
+        "200":
+          description: The setup status
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ready:
+                    type: boolean
+                  problems:
+                    type: array
+                    items:
+                      type: string
+                  warnings:
+                    type: array
+                    items:
+                      type: string
+                  llm:
+                    type: object
+                    properties:
+                      provider:
+                        type: string
+                      model:
+                        type: string
+                        nullable: true
+                      keySet:
+                        type: boolean
+                        nullable: true
+                  history:
+                    type: object
+                    properties:
+                      enabled:
+                        type: boolean
+                      storage:
+                        type: string
+                        enum: [disk, memory, "off"]
+                      writable:
+                        type: boolean
+                        nullable: true
+                      entries:
+                        type: integer
+                      maxEntries:
+                        type: integer
+                  alerts:
+                    type: object
+                    properties:
+                      webhooks:
+                        type: object
+                        additionalProperties:
+                          type: boolean
+                      queued:
+                        type: integer
+                      running:
+                        type: integer
+                      queueCapacity:
+                        type: integer
+                      workers:
+                        type: integer
+                  notifications:
+                    type: object
+                    additionalProperties:
+                      type: boolean
+                  git:
+                    type: object
+                    properties:
+                      defaultRepoSet:
+                        type: boolean
+                      githubTokenSet:
+                        type: boolean
+                  evalEnabled:
+                    type: boolean
   /api/v1/rca/analyze:
     post:
       summary: Analyze an issue
