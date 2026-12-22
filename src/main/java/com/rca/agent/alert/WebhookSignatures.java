@@ -99,14 +99,15 @@ public final class WebhookSignatures {
   }
 
   /**
-   * Checks a header that carries the shared token as it is, as GitLab sends {@code X-Gitlab-Token}.
+   * Checks a header that carries the shared token as it is, as GitLab sends {@code X-Gitlab-Token},
+   * or a token sent on the URL by senders that can't add a bearer header (Jenkins).
    *
    * @param token the expected token
    * @param header the header value
    * @return whether the header is that token
    */
   public static boolean verifyToken(String token, String header) {
-    if (token == null || token.isEmpty() || header == null) return false;
+    if (token == null || token.isEmpty() || header == null || header.isBlank()) return false;
     return MessageDigest.isEqual(digest(token), digest(header.trim()));
   }
 

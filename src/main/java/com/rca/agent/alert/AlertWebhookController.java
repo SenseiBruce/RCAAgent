@@ -8,6 +8,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -30,6 +31,9 @@ import org.springframework.web.bind.annotation.RestController;
  *       one. Signed with, or authorized by the bearer token, {@code GENERIC_WEBHOOK_SECRET}.
  *   <li>{@code POST /api/v1/rca/webhooks/opsgenie} — Opsgenie webhook integrations; newly created
  *       alerts are analyzed. Authorized with the bearer token {@code OPSGENIE_WEBHOOK_TOKEN}.
+ *   <li>{@code POST /api/v1/rca/webhooks/jenkins} — Jenkins Notification plugin; failed and
+ *       unstable builds are analyzed. Authorized with {@code JENKINS_WEBHOOK_TOKEN}, sent as {@code
+ *       ?token=}, a bearer token or {@code X-Jenkins-Token}.
  * </ul>
  *
  * <p>Each answers 202 once the analysis is queued; the result is saved to history and posted to
@@ -129,6 +133,18 @@ public class AlertWebhookController {
     byte[] body = readBounded(request);
     if (body == null) return toResponse(alertService.rejectOversizedOpsgenie());
     return toResponse(alertService.handleOpsgenie(authorization, body));
+  }
+
+  @PostMapping("/jenkins")
+  public ResponseEntity<Map<String, String>> jenkins(
+      @RequestHeader(value = "Authorization", required = false) String authorization,
+      @RequestHeader(value = "X-Jenkins-Token", required = false) String tokenHeader,
+      @RequestParam(value = "token", required = false) String tokenParam,
+      HttpServletRequest request)
+      throws IOException {
+    byte[] body = readBounded(request);
+    if (body == null) return toResponse(alertService.rejectOversizedJenkins());
+    return toResponse(alertService.handleJenkins(authorization, tokenHeader, tokenParam, body));
   }
 
   /**

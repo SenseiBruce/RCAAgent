@@ -399,6 +399,7 @@ public class RcaProperties {
   public static class AlertProperties {
     private int workers = 2;
     private int queueCapacity = 20;
+    private JenkinsAlertProperties jenkins = new JenkinsAlertProperties();
     private Duration dedupWindow = Duration.ofMinutes(30);
     private GitHubAlertProperties github = new GitHubAlertProperties();
     private SentryAlertProperties sentry = new SentryAlertProperties();
@@ -425,6 +426,14 @@ public class RcaProperties {
 
     public void setQueueCapacity(int queueCapacity) {
       this.queueCapacity = queueCapacity;
+    }
+
+    public JenkinsAlertProperties getJenkins() {
+      return jenkins;
+    }
+
+    public void setJenkins(JenkinsAlertProperties jenkins) {
+      this.jenkins = jenkins;
     }
 
     /**
@@ -517,6 +526,35 @@ public class RcaProperties {
 
     public void setTeams(TeamsProperties teams) {
       this.teams = teams;
+    }
+  }
+
+  /**
+   * Jenkins Notification plugin webhook settings. The webhook is off while {@code token} is blank;
+   * Jenkins sends it as {@code ?token=} on the endpoint's URL.
+   */
+  public static class JenkinsAlertProperties {
+    private String token;
+    private String repoUrl;
+
+    public String getToken() {
+      return token;
+    }
+
+    public void setToken(String token) {
+      this.token = token;
+    }
+
+    /**
+     * Repository to analyze for every build, such as a mirror; blank uses the build's own https
+     * repository, or {@code rca.git.repo-url} when the build names none.
+     */
+    public String getRepoUrl() {
+      return repoUrl;
+    }
+
+    public void setRepoUrl(String repoUrl) {
+      this.repoUrl = repoUrl;
     }
   }
 
