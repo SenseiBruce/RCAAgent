@@ -14,6 +14,7 @@
 
 ### Added
 
+- GitLab CI pipeline webhook (`/api/v1/rca/webhooks/gitlab`, `GITLAB_WEBHOOK_TOKEN` checked against `X-Gitlab-Token`): each failed pipeline starts an analysis of its project and branch, with the pipeline and every failed job (stage, failure reason, runner) as log lines; retries and repeat failures of the same commit are skipped
 - Chat: after an analysis that reads like a saved past incident, a "🕘 Seen before?" suggested reply lists up to 3 such incidents with their date, root cause then, review and id, from the history and without a model call
 - Saved analyses are masked for secrets with the same rules as the prompt (API keys, passwords, JWTs, private keys, URL credentials) in the issue description, repository, root cause, evidence, recommendations and review notes; before, only GitHub tokens and URL credentials were; `RCA_REDACT_SECRETS=false` keeps the old masking
 - Chat messages are masked for secrets too (API keys, tokens, passwords, connection strings in pasted logs) before they are kept in the conversation and sent to the LLM; `RCA_REDACT_SECRETS=false` turns it off with the rest

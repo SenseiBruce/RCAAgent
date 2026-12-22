@@ -514,6 +514,41 @@ paths:
           description: Body too large
         "503":
           description: Too many alerts queued; retry later
+  /api/v1/rca/webhooks/gitlab:
+    post:
+      summary: GitLab pipeline webhook
+      description: Pipeline events for failed pipelines start an analysis in the background, with each failed job as a log line; other events and statuses are ignored. Off until GITLAB_WEBHOOK_TOKEN is set; set it as the webhook's secret token.
+      parameters:
+        - in: header
+          name: X-Gitlab-Event
+          description: "Pipeline Hook"
+          schema:
+            type: string
+        - in: header
+          name: X-Gitlab-Token
+          description: "<GITLAB_WEBHOOK_TOKEN>"
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "202":
+          description: Analysis queued
+        "200":
+          description: An event or pipeline that doesn't start an analysis, or a repeat of a recent alert (`status` is `duplicate`)
+        "400":
+          description: Empty or malformed body
+        "401":
+          description: X-Gitlab-Token does not match
+        "404":
+          description: Webhook not enabled
+        "413":
+          description: Body too large
+        "503":
+          description: Too many alerts queued; retry later
   /api/v1/rca/webhooks/opsgenie:
     post:
       summary: Opsgenie webhook integration

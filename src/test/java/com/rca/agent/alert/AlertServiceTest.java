@@ -35,6 +35,7 @@ class AlertServiceTest {
   private static final String PD_SECRET = "pd-secret";
   private static final String GENERIC_SECRET = "generic-secret";
   private static final String OG_TOKEN = "og-token";
+  private static final String GL_TOKEN = "gl-token";
 
   private RcaProperties properties;
   private RcaService rcaService;
@@ -65,6 +66,7 @@ class AlertServiceTest {
     properties.getAlerts().getPagerduty().setSecret(PD_SECRET);
     properties.getAlerts().getGeneric().setSecret(GENERIC_SECRET);
     properties.getAlerts().getOpsgenie().setToken(OG_TOKEN);
+    properties.getAlerts().getGitlab().setToken(GL_TOKEN);
     rcaService = mock(RcaService.class);
     logFetcher = mock(GitHubActionsLogFetcher.class);
     slack = mock(SlackNotifier.class);
@@ -658,6 +660,77 @@ class AlertServiceTest {
     properties.getAlerts().getOpsgenie().setToken("");
     assertThat(service.handleOpsgenie("Bearer ", bytes("{}")).status()).isEqualTo(404);
     assertThat(service.rejectOversizedOpsgenie().status()).isEqualTo(404);
+  }
+
+  @Test
+  void gitlab_failedPipeline_isAnalyzedAgainstItsProject() {
+    byte[] body = bytes(GitLabPipelineParserTest.FAILED);
+
+    WebhookResult answer = service.handleGitLab("Pipeline Hook", GL_TOKEN, body);
+
+    assertThat(answer.status()).isEqualTo(202);
+    assertThat(answer.body()).containsEntry("source", "gitlab-ci");
+    verify(rcaService)
+        .analyze(
+            argThat(
+                (RcaRequest r) ->
+                    r.issueDescription().startsWith("GitLab pipeline #31 failed in acme/shop")
+                        && r.logContent().contains("[GitLab job #380] unit-tests stage=test")
+                        && r.repoPath().equals("https://gitlab.com/acme/shop.git")
+                        && r.branch().equals("main")),
+            eq("gitlab-ci"));
+    verify(slack).notifyResult(any(AlertEvent.class), eq(result));
+    verifyNoInteractions(logFetcher);
+    assertThat(count("gitlab-ci", "accepted")).isEqualTo(1);
+  }
+
+  @Test
+  void gitlab_retryOfTheSamePipelineIsSkipped_andConfiguredRepoWins() {
+    properties.getAlerts().getGitlab().setRepoUrl("https://github.com/acme/mirror.git");
+    byte[] body = bytes(GitLabPipelineParserTest.FAILED);
+    service.handleGitLab("Pipeline Hook", GL_TOKEN, body);
+
+    WebhookResult repeat = service.handleGitLab("Pipeline Hook", GL_TOKEN, body);
+
+    assertThat(repeat.status()).isEqualTo(200);
+    assertThat(repeat.body()).containsEntry("status", "duplicate");
+    verify(rcaService, times(1))
+        .analyze(
+            argThat((RcaRequest r) -> "https://github.com/acme/mirror.git".equals(r.repoPath())),
+            eq("gitlab-ci"));
+  }
+
+  @Test
+  void gitlab_badTokenOtherEventsPassedPipelinesAndMalformed() {
+    byte[] body = bytes(GitLabPipelineParserTest.FAILED);
+    WebhookResult wrong = service.handleGitLab("Pipeline Hook", "nope", body);
+    assertThat(wrong.status()).isEqualTo(401);
+    assertThat(wrong.body()).containsEntry("code", "BadToken");
+    assertThat(service.handleGitLab("Pipeline Hook", null, body).status()).isEqualTo(401);
+    assertThat(service.handleGitLab("Pipeline Hook", "Bearer " + GL_TOKEN, body).status())
+        .isEqualTo(401);
+    assertThat(count("gitlab-ci", "bad_token")).isEqualTo(3);
+
+    WebhookResult push = service.handleGitLab("Push Hook", GL_TOKEN, body);
+    assertThat(push.status()).isEqualTo(200);
+    assertThat(push.body()).containsEntry("status", "ignored");
+
+    byte[] passed = bytes(GitLabPipelineParserTest.withStatus("success"));
+    WebhookResult ignored = service.handleGitLab("Pipeline Hook", GL_TOKEN, passed);
+    assertThat(ignored.status()).isEqualTo(200);
+    assertThat(ignored.body()).containsEntry("status", "ignored");
+
+    assertThat(service.handleGitLab("Pipeline Hook", GL_TOKEN, bytes("{oops")).status())
+        .isEqualTo(400);
+    verifyNoInteractions(rcaService);
+  }
+
+  @Test
+  void gitlab_withoutTokenIsDisabledAndOversizedIsRejected() {
+    assertThat(service.rejectOversizedGitLab().status()).isEqualTo(413);
+    properties.getAlerts().getGitlab().setToken(" ");
+    assertThat(service.handleGitLab("Pipeline Hook", " ", bytes("{}")).status()).isEqualTo(404);
+    assertThat(service.rejectOversizedGitLab().status()).isEqualTo(404);
   }
 
   /** A clock the tests can move forward. */

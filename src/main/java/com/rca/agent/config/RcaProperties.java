@@ -347,6 +347,7 @@ public class RcaProperties {
     private SentryAlertProperties sentry = new SentryAlertProperties();
     private AlertmanagerProperties alertmanager = new AlertmanagerProperties();
     private PagerDutyProperties pagerduty = new PagerDutyProperties();
+    private GitLabAlertProperties gitlab = new GitLabAlertProperties();
     private GenericAlertProperties generic = new GenericAlertProperties();
     private OpsgenieProperties opsgenie = new OpsgenieProperties();
     private SlackProperties slack = new SlackProperties();
@@ -409,6 +410,14 @@ public class RcaProperties {
 
     public void setPagerduty(PagerDutyProperties pagerduty) {
       this.pagerduty = pagerduty;
+    }
+
+    public GitLabAlertProperties getGitlab() {
+      return gitlab;
+    }
+
+    public void setGitlab(GitLabAlertProperties gitlab) {
+      this.gitlab = gitlab;
     }
 
     public GenericAlertProperties getGeneric() {
@@ -575,6 +584,35 @@ public class RcaProperties {
 
     public void setBranch(String branch) {
       this.branch = branch;
+    }
+  }
+
+  /**
+   * GitLab pipeline webhook settings. The webhook is off while {@code token} is blank; it is the
+   * secret token set on the GitLab webhook, which GitLab sends as {@code X-Gitlab-Token}.
+   */
+  public static class GitLabAlertProperties {
+    private String token;
+    private String repoUrl;
+
+    public String getToken() {
+      return token;
+    }
+
+    public void setToken(String token) {
+      this.token = token;
+    }
+
+    /**
+     * Repository to analyze for every pipeline, such as a mirror; blank uses the pipeline's own
+     * project, or {@code rca.git.repo-url} when the project has no https URL.
+     */
+    public String getRepoUrl() {
+      return repoUrl;
+    }
+
+    public void setRepoUrl(String repoUrl) {
+      this.repoUrl = repoUrl;
     }
   }
 
