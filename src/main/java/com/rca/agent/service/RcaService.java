@@ -27,6 +27,7 @@ import java.util.Map;
 import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 /**
@@ -50,11 +51,13 @@ public class RcaService {
   private final PromptService promptService;
   private final LlmProvider llmProvider;
   private final AnalysisHistoryService history;
+  private final AnalysisCache cache;
   private final ObjectMapper objectMapper = new ObjectMapper();
   private final Timer analysisTimer;
   private final Counter analysisCounter;
   private final Counter analysisErrorCounter;
 
+  /** Creates the service with no cache of recent analyses. */
   public RcaService(
       LogAnalyzerService logAnalyzer,
       GitAnalyzerService gitAnalyzer,
@@ -64,6 +67,31 @@ public class RcaService {
       LlmProvider llmProvider,
       AnalysisHistoryService history,
       MeterRegistry meterRegistry) {
+    this(
+        logAnalyzer,
+        gitAnalyzer,
+        codeContext,
+        repoResolver,
+        promptService,
+        llmProvider,
+        history,
+        meterRegistry,
+        AnalysisCache.disabled());
+  }
+
+  /** Creates the service; a repeat of a recent request gets the answer {@code cache} kept. */
+  @Autowired
+  public RcaService(
+      LogAnalyzerService logAnalyzer,
+      GitAnalyzerService gitAnalyzer,
+      CodeContextService codeContext,
+      RepoResolver repoResolver,
+      PromptService promptService,
+      LlmProvider llmProvider,
+      AnalysisHistoryService history,
+      MeterRegistry meterRegistry,
+      AnalysisCache cache) {
+    this.cache = cache == null ? AnalysisCache.disabled() : cache;
     this.logAnalyzer = logAnalyzer;
     this.gitAnalyzer = gitAnalyzer;
     this.codeContext = codeContext;
@@ -98,13 +126,28 @@ public class RcaService {
   /**
    * Performs a full root cause analysis and saves the result to the analysis history.
    *
+   * <p>The same request sent again within the cache's time to live gets the earlier answer, with
+   * the same {@code analysisId}, without another LLM call or another saved analysis; see {@link
+   * AnalysisCache}.
+   *
    * @param request the analysis request containing issue details, logs, and repo info
    * @param source what started the analysis, such as {@code api} or {@code chat}
    * @return structured response; {@code analysisId} is set when history is enabled
    */
   public RcaResponse analyze(RcaRequest request, String source) {
-    RcaResponse response = timedAnalyze(request, true);
-    return history == null ? response : history.save(request, response, source);
+    return cache.getOrAnalyze(
+        request,
+        this::stillSaved,
+        () -> {
+          RcaResponse response = timedAnalyze(request, true);
+          return history == null ? response : history.save(request, response, source);
+        });
+  }
+
+  /** A cached answer whose saved analysis was deleted since is not given again. */
+  private boolean stillSaved(RcaResponse response) {
+    String id = response.analysisId();
+    return id == null || history == null || history.find(id).isPresent();
   }
 
   /**

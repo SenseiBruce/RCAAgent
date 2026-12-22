@@ -47,5 +47,5 @@ Tests must not require API keys or outbound LLM calls. HTTP providers are exerci
 ## Observability
 
 - SLF4J + Logback (JSON via logstash-logback-encoder)
-- Micrometer + Prometheus (`/actuator/prometheus`)
+- Micrometer + Prometheus (`/actuator/prometheus`); the active LLM provider is wrapped in `MeteredLlmProvider` (see `LlmMetricsConfig`), so every LLM call (analysis, chat, fix, evaluation) is counted and timed
 - Actuator health/info/metrics

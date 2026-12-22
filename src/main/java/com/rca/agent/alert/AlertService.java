@@ -27,7 +27,7 @@ import org.springframework.stereotype.Service;
 
 /**
  * Checks and parses alert webhooks, then runs each analysis in the background: fetch extra logs
- * when possible, analyze (which saves to history), and post the result to Slack.
+ * when possible, analyze (which saves to history), and post the result to Slack and Teams.
  *
  * <p>A webhook stays off until its secret is set. Work is queued on a small bounded pool; when the
  * queue is full the webhook answers 503 so the sender retries later.
@@ -51,6 +51,7 @@ public class AlertService {
   private final RcaService rcaService;
   private final GitHubActionsLogFetcher logFetcher;
   private final SlackNotifier slack;
+  private TeamsNotifier teams;
   private final ExecutorService executor;
   private final MeterRegistry meterRegistry;
   private final ObjectMapper mapper = new ObjectMapper();
@@ -94,6 +95,16 @@ public class AlertService {
     this.slack = slack;
     this.meterRegistry = meterRegistry;
     this.executor = executor;
+  }
+
+  /**
+   * Sets where results are also posted to Microsoft Teams; without it they go to Slack only.
+   *
+   * @param teams the Teams notifier, which posts nothing until {@code TEAMS_WEBHOOK_URL} is set
+   */
+  @Autowired(required = false)
+  public void setTeams(TeamsNotifier teams) {
+    this.teams = teams;
   }
 
   /**
@@ -167,6 +178,47 @@ public class AlertService {
   }
 
   /**
+   * Handles a CircleCI webhook delivery. Only {@code workflow-completed} events for failed or
+   * errored workflows start an analysis.
+   *
+   * @param eventType the {@code circleci-event-type} header
+   * @param signature the {@code circleci-signature} header
+   * @param body the raw body
+   * @return the answer for CircleCI
+   */
+  public WebhookResult handleCircleCi(String eventType, String signature, byte[] body) {
+    var circleci = properties.getAlerts().getCircleci();
+    Optional<WebhookResult> rejected =
+        checkDelivery(CircleCiWorkflowParser.SOURCE, circleci.getSecret(), body);
+    if (rejected.isPresent()) return rejected.get();
+    if (!WebhookSignatures.verifyCircleCi(circleci.getSecret(), body, signature)) {
+      return count(CircleCiWorkflowParser.SOURCE, "bad_signature", badSignature());
+    }
+    if ("ping".equals(eventType)) {
+      return count(
+          CircleCiWorkflowParser.SOURCE, "ping", new WebhookResult(200, Map.of("status", "pong")));
+    }
+    if (eventType != null && !CircleCiWorkflowParser.WORKFLOW_COMPLETED.equals(eventType)) {
+      return count(
+          CircleCiWorkflowParser.SOURCE,
+          "ignored",
+          WebhookResult.ignored("Only workflow-completed events start an analysis"));
+    }
+    Optional<JsonNode> payload = readJson(body);
+    if (payload.isEmpty()) return count(CircleCiWorkflowParser.SOURCE, "bad_json", badJson());
+    String override = blankToNull(circleci.getRepoUrl());
+    String fallback = blankToNull(properties.getGit().getRepoUrl());
+    return CircleCiWorkflowParser.parse(payload.get(), override, fallback)
+        .map(this::submit)
+        .orElseGet(
+            () ->
+                count(
+                    CircleCiWorkflowParser.SOURCE,
+                    "ignored",
+                    WebhookResult.ignored("Only failed or errored workflows start an analysis")));
+  }
+
+  /**
    * Handles a Prometheus Alertmanager webhook delivery.
    *
    * @param authorization the {@code Authorization} header
@@ -197,6 +249,47 @@ public class AlertService {
                     AlertmanagerParser.SOURCE,
                     "ignored",
                     WebhookResult.ignored("Only firing alert groups start an analysis")));
+  }
+
+  /**
+   * Handles a Jenkins Notification plugin delivery. Only failed or unstable builds that have
+   * finished start an analysis.
+   *
+   * <p>The plugin can't add headers, so the token may come as {@code ?token=} on the URL; an {@code
+   * Authorization: Bearer} or {@code X-Jenkins-Token} header works too, for a proxy or a script.
+   *
+   * @param authorization the {@code Authorization} header
+   * @param tokenHeader the {@code X-Jenkins-Token} header
+   * @param tokenParam the {@code token} query parameter
+   * @param body the raw body
+   * @return the answer for Jenkins
+   */
+  public WebhookResult handleJenkins(
+      String authorization, String tokenHeader, String tokenParam, byte[] body) {
+    var jenkins = properties.getAlerts().getJenkins();
+    String token = jenkins.getToken();
+    Optional<WebhookResult> rejected = checkDelivery(JenkinsBuildParser.SOURCE, token, body);
+    if (rejected.isPresent()) return rejected.get();
+    if (!WebhookSignatures.verifyBearer(token, authorization)
+        && !WebhookSignatures.verifyToken(token, tokenHeader)
+        && !WebhookSignatures.verifyToken(token, tokenParam)) {
+      return count(
+          JenkinsBuildParser.SOURCE,
+          "bad_token",
+          WebhookResult.error(401, "BadToken", "Token does not match"));
+    }
+    Optional<JsonNode> payload = readJson(body);
+    if (payload.isEmpty()) return count(JenkinsBuildParser.SOURCE, "bad_json", badJson());
+    String override = blankToNull(jenkins.getRepoUrl());
+    String fallback = blankToNull(properties.getGit().getRepoUrl());
+    return JenkinsBuildParser.parse(payload.get(), override, fallback, clock.instant())
+        .map(this::submit)
+        .orElseGet(
+            () ->
+                count(
+                    JenkinsBuildParser.SOURCE,
+                    "ignored",
+                    WebhookResult.ignored("Only failed or unstable builds start an analysis")));
   }
 
   /**
@@ -232,6 +325,45 @@ public class AlertService {
                     "ignored",
                     WebhookResult.ignored(
                         "Only triggered and reopened incidents start an analysis")));
+  }
+
+  /**
+   * Handles a GitLab webhook delivery. Only pipeline events for failed pipelines start an analysis.
+   *
+   * @param eventType the {@code X-Gitlab-Event} header
+   * @param token the {@code X-Gitlab-Token} header
+   * @param body the raw body
+   * @return the answer for GitLab
+   */
+  public WebhookResult handleGitLab(String eventType, String token, byte[] body) {
+    var gitlab = properties.getAlerts().getGitlab();
+    Optional<WebhookResult> rejected =
+        checkDelivery(GitLabPipelineParser.SOURCE, gitlab.getToken(), body);
+    if (rejected.isPresent()) return rejected.get();
+    if (!WebhookSignatures.verifyToken(gitlab.getToken(), token)) {
+      return count(
+          GitLabPipelineParser.SOURCE,
+          "bad_token",
+          WebhookResult.error(401, "BadToken", "X-Gitlab-Token does not match"));
+    }
+    if (!"Pipeline Hook".equals(eventType)) {
+      return count(
+          GitLabPipelineParser.SOURCE,
+          "ignored",
+          WebhookResult.ignored("Only pipeline events start an analysis"));
+    }
+    Optional<JsonNode> payload = readJson(body);
+    if (payload.isEmpty()) return count(GitLabPipelineParser.SOURCE, "bad_json", badJson());
+    String override = blankToNull(gitlab.getRepoUrl());
+    String fallback = blankToNull(properties.getGit().getRepoUrl());
+    return GitLabPipelineParser.parse(payload.get(), override, fallback)
+        .map(this::submit)
+        .orElseGet(
+            () ->
+                count(
+                    GitLabPipelineParser.SOURCE,
+                    "ignored",
+                    WebhookResult.ignored("Only failed pipelines start an analysis")));
   }
 
   /**
@@ -307,10 +439,22 @@ public class AlertService {
         GitHubWorkflowRunParser.SOURCE, properties.getAlerts().getGithub().getSecret());
   }
 
+  /** Answers a Jenkins delivery whose body was over {@link #MAX_BODY_BYTES} and not read. */
+  public WebhookResult rejectOversizedJenkins() {
+    return rejectOversized(
+        JenkinsBuildParser.SOURCE, properties.getAlerts().getJenkins().getToken());
+  }
+
   /** Answers a Sentry delivery whose body was over {@link #MAX_BODY_BYTES} and not read. */
   public WebhookResult rejectOversizedSentry() {
     return rejectOversized(
         SentryAlertParser.SOURCE, properties.getAlerts().getSentry().getSecret());
+  }
+
+  /** Answers a CircleCI delivery whose body was over {@link #MAX_BODY_BYTES} and not read. */
+  public WebhookResult rejectOversizedCircleCi() {
+    return rejectOversized(
+        CircleCiWorkflowParser.SOURCE, properties.getAlerts().getCircleci().getSecret());
   }
 
   /** Answers an Alertmanager delivery whose body was over {@link #MAX_BODY_BYTES} and not read. */
@@ -323,6 +467,12 @@ public class AlertService {
   public WebhookResult rejectOversizedPagerDuty() {
     return rejectOversized(
         PagerDutyParser.SOURCE, properties.getAlerts().getPagerduty().getSecret());
+  }
+
+  /** Answers a GitLab delivery whose body was over {@link #MAX_BODY_BYTES} and not read. */
+  public WebhookResult rejectOversizedGitLab() {
+    return rejectOversized(
+        GitLabPipelineParser.SOURCE, properties.getAlerts().getGitlab().getToken());
   }
 
   /** Answers a generic delivery whose body was over {@link #MAX_BODY_BYTES} and not read. */
@@ -430,11 +580,13 @@ public class AlertService {
       RcaResponse result = rcaService.analyze(event.toRequest(extraLogs), event.source());
       log.info("Alert analysis {} finished for {}", result.analysisId(), event.source());
       slack.notifyResult(event, result);
+      if (teams != null) teams.notifyResult(event, result);
     } catch (RuntimeException e) {
       release(event.fingerprint(), started);
       log.error("Alert analysis failed for {}", event.source(), e);
-      slack.notifyFailure(
-          event, e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
+      String reason = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+      slack.notifyFailure(event, reason);
+      if (teams != null) teams.notifyFailure(event, reason);
     }
   }
 
