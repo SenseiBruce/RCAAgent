@@ -106,6 +106,8 @@ See [`.env.example`](.env.example) for every environment variable. Common values
 | `RCA_PAST_INCIDENTS_IN_PROMPT` | Add reviewed past analyses that look like a new issue to its prompt | `true` |
 | `GITHUB_WEBHOOK_SECRET` | Turns on the GitHub Actions webhook; must match the secret set on the GitHub webhook | empty (off) |
 | `SENTRY_WEBHOOK_SECRET` | Turns on the Sentry webhook; the Sentry integration's client secret | empty (off) |
+| `CIRCLECI_WEBHOOK_SECRET` | Turns on the CircleCI webhook; the secret set on the CircleCI project's webhook | empty (off) |
+| `CIRCLECI_REPO_URL` | Repository to analyze for every CircleCI workflow, such as a mirror | the pipeline's repository |
 | `ALERTMANAGER_WEBHOOK_TOKEN` | Turns on the Prometheus Alertmanager webhook; the bearer token Alertmanager sends | empty (off) |
 | `ALERTMANAGER_REPO_URL` / `ALERTMANAGER_REPO_BRANCH` | Repository and branch to analyze for Alertmanager alerts | `GIT_REPO_URL`, default branch |
 | `PAGERDUTY_WEBHOOK_SECRET` | Turns on the PagerDuty webhook; the secret PagerDuty shows when you add the webhook subscription | empty (off) |
@@ -147,6 +149,7 @@ Machine-readable schema: [docs/openapi.yaml](docs/openapi.yaml). Request bodies 
 | `DELETE` | `/api/v1/rca/analyses/{id}/feedback` | Remove an analysis's review |
 | `POST` | `/api/v1/rca/webhooks/github` | GitHub `workflow_run` webhook; failed runs start an analysis |
 | `POST` | `/api/v1/rca/webhooks/sentry` | Sentry alert-rule and new-issue webhook |
+| `POST` | `/api/v1/rca/webhooks/circleci` | CircleCI webhook; failed workflows start an analysis |
 | `POST` | `/api/v1/rca/webhooks/alertmanager` | Prometheus Alertmanager webhook; firing alert groups start an analysis |
 | `POST` | `/api/v1/rca/webhooks/pagerduty` | PagerDuty v3 webhook; triggered and reopened incidents start an analysis |
 | `POST` | `/api/v1/rca/webhooks/opsgenie` | Opsgenie webhook integration; newly created alerts start an analysis |
@@ -285,6 +288,7 @@ Alerts can start an analysis on their own. Each webhook stays off until its secr
 
 - **GitHub Actions:** add a repository or organization webhook pointing at `/api/v1/rca/webhooks/github`, content type `application/json`, with the "Workflow runs" event and your `GITHUB_WEBHOOK_SECRET`. Failed or timed-out runs are analyzed against the run's repository and branch, looking at commits from the 24 hours before the run. When `GITHUB_TOKEN` can read Actions, the tail of each failed job's log (`GITHUB_WEBHOOK_MAX_LOG_LINES`, default 300) is included.
 - **Sentry:** create an internal integration with the webhook URL `/api/v1/rca/webhooks/sentry`, turn on "Alert Rule Action" and the issue webhook, and set `SENTRY_WEBHOOK_SECRET` to its client secret. Add the integration as an action on an alert rule. The event's stack trace becomes the log input, so the analysis can open the failing lines in `SENTRY_REPO_URL`.
+- **CircleCI:** in the project's settings, under Webhooks, add a webhook pointing at `/api/v1/rca/webhooks/circleci` with the event "Workflow Completed" and a secret, and set `CIRCLECI_WEBHOOK_SECRET` to that secret. Each delivery is checked against its `circleci-signature` header. A workflow that ends `failed` or `error` starts an analysis of the pipeline's own repository (for a pull request from a fork, the fork) and branch, with the commits from the day before the workflow started; set `CIRCLECI_REPO_URL` to analyze another repository, such as a mirror, and `GIT_REPO_URL` is used when the pipeline names no https repository. Job logs are not fetched yet, so the analysis works from the failure, the commit and the code. Rerunning the failed jobs of the same commit is a repeat and is skipped; passing, canceled and on-hold workflows and other events are answered `200` and ignored.
 - **Prometheus Alertmanager:** add a webhook receiver pointing at `/api/v1/rca/webhooks/alertmanager`, with `http_config.authorization.credentials` set to your `ALERTMANAGER_WEBHOOK_TOKEN` (Alertmanager sends it as a bearer token). Each firing alert group becomes one analysis of `ALERTMANAGER_REPO_URL`: every firing alert is a log line with its labels and summary, and commits from the 24 hours before the first alert started are checked. Resolved groups are ignored.
 
 ```yaml

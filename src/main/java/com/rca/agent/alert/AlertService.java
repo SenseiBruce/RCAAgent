@@ -167,6 +167,47 @@ public class AlertService {
   }
 
   /**
+   * Handles a CircleCI webhook delivery. Only {@code workflow-completed} events for failed or
+   * errored workflows start an analysis.
+   *
+   * @param eventType the {@code circleci-event-type} header
+   * @param signature the {@code circleci-signature} header
+   * @param body the raw body
+   * @return the answer for CircleCI
+   */
+  public WebhookResult handleCircleCi(String eventType, String signature, byte[] body) {
+    var circleci = properties.getAlerts().getCircleci();
+    Optional<WebhookResult> rejected =
+        checkDelivery(CircleCiWorkflowParser.SOURCE, circleci.getSecret(), body);
+    if (rejected.isPresent()) return rejected.get();
+    if (!WebhookSignatures.verifyCircleCi(circleci.getSecret(), body, signature)) {
+      return count(CircleCiWorkflowParser.SOURCE, "bad_signature", badSignature());
+    }
+    if ("ping".equals(eventType)) {
+      return count(
+          CircleCiWorkflowParser.SOURCE, "ping", new WebhookResult(200, Map.of("status", "pong")));
+    }
+    if (eventType != null && !CircleCiWorkflowParser.WORKFLOW_COMPLETED.equals(eventType)) {
+      return count(
+          CircleCiWorkflowParser.SOURCE,
+          "ignored",
+          WebhookResult.ignored("Only workflow-completed events start an analysis"));
+    }
+    Optional<JsonNode> payload = readJson(body);
+    if (payload.isEmpty()) return count(CircleCiWorkflowParser.SOURCE, "bad_json", badJson());
+    String override = blankToNull(circleci.getRepoUrl());
+    String fallback = blankToNull(properties.getGit().getRepoUrl());
+    return CircleCiWorkflowParser.parse(payload.get(), override, fallback)
+        .map(this::submit)
+        .orElseGet(
+            () ->
+                count(
+                    CircleCiWorkflowParser.SOURCE,
+                    "ignored",
+                    WebhookResult.ignored("Only failed or errored workflows start an analysis")));
+  }
+
+  /**
    * Handles a Prometheus Alertmanager webhook delivery.
    *
    * @param authorization the {@code Authorization} header
@@ -311,6 +352,12 @@ public class AlertService {
   public WebhookResult rejectOversizedSentry() {
     return rejectOversized(
         SentryAlertParser.SOURCE, properties.getAlerts().getSentry().getSecret());
+  }
+
+  /** Answers a CircleCI delivery whose body was over {@link #MAX_BODY_BYTES} and not read. */
+  public WebhookResult rejectOversizedCircleCi() {
+    return rejectOversized(
+        CircleCiWorkflowParser.SOURCE, properties.getAlerts().getCircleci().getSecret());
   }
 
   /** Answers an Alertmanager delivery whose body was over {@link #MAX_BODY_BYTES} and not read. */
