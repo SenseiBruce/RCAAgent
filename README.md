@@ -97,7 +97,7 @@ See [`.env.example`](.env.example) for every environment variable. Common values
 | `OPENAI_API_KEY` | OpenAI key | empty |
 | `AWS_REGION` | Bedrock region | `us-east-1` |
 | `GITHUB_TOKEN` | Optional; needed only for auto-fix PRs | empty |
-| `RCA_REDACT_SECRETS` | Mask API keys, tokens, passwords, private keys and URL credentials in logs and the issue description before they are sent to the LLM | `true` |
+| `RCA_REDACT_SECRETS` | Mask API keys, tokens, passwords, private keys and URL credentials in logs, the issue description and chat messages before they are sent to the LLM | `true` |
 | `RCA_HISTORY_ENABLED` | Save each analysis so it can be listed and reopened | `true` |
 | `RCA_HISTORY_DIR` | Directory for saved analyses (one JSON file each); blank keeps them in memory only | empty |
 | `RCA_HISTORY_MAX_ENTRIES` | Oldest analyses are dropped past this count | `500` |
@@ -197,11 +197,11 @@ Stack traces stay with the line that logged them, so the model sees an error tog
 
 ### Secrets in logs
 
-Before log lines and the issue description go to the LLM provider, secrets in them are masked as `[REDACTED:<kind>]`, so the model still sees that a value was there: AWS access key ids, GitHub, Slack, OpenAI, Anthropic, Stripe and Google API keys, JWTs, `Bearer`/`Basic` credentials, PEM private keys, the user and password in URLs (`postgres://app:pw@db` becomes `postgres://[REDACTED:url-credentials]@db`), and values after keys such as `password`, `secret`, `token`, `api_key` or `X-Api-Key` (`password=hunter2`, `"api_key": "..."`). Values that hide nothing (`null`, `${DB_SECRET}`, `****`, a plain lowercase word as in `token: expired`) and names like `max_tokens` or `PasswordPolicy.java:31` are left alone. Source code and git history in the prompt are not masked. Set `RCA_REDACT_SECRETS=false` to send logs as they are.
+Before log lines, the issue description and chat messages go to the LLM provider, secrets in them are masked as `[REDACTED:<kind>]`, so the model still sees that a value was there: AWS access key ids, GitHub, Slack, OpenAI, Anthropic, Stripe and Google API keys, JWTs, `Bearer`/`Basic` credentials, PEM private keys, the user and password in URLs (`postgres://app:pw@db` becomes `postgres://[REDACTED:url-credentials]@db`), and values after keys such as `password`, `secret`, `token`, `api_key` or `X-Api-Key` (`password=hunter2`, `"api_key": "..."`). Values that hide nothing (`null`, `${DB_SECRET}`, `****`, a plain lowercase word as in `token: expired`) and names like `max_tokens` or `PasswordPolicy.java:31` are left alone. In the chat, a message is masked before it is kept in the conversation, so a log pasted with a password in it never reaches the model, on that turn or later ones (a GitHub token pasted for auto-fix is still taken out and kept for the fix, as before). Source code and git history in the prompt are not masked. Set `RCA_REDACT_SECRETS=false` to send logs and messages as they are.
 
 ### Analysis history
 
-Every analysis from `/analyze` and from chat is saved, and the response carries its `analysisId`. Raw log content is not stored, and GitHub tokens and credentials in URLs are masked before saving. Set `RCA_HISTORY_DIR` to keep history across restarts.
+Every analysis from `/analyze` and from chat is saved, and the response carries its `analysisId`. Raw log content is not stored, and secrets in what is stored (the issue description, repository, root cause, evidence, recommendations and review notes) are masked before saving, as `[REDACTED:<kind>]`, with the same rules as the text sent to the LLM (see [Secrets in logs](#secrets-in-logs)); the analyze response itself is returned as it is. With `RCA_REDACT_SECRETS=false`, only GitHub tokens and credentials in URLs are masked. Analyses saved before this masking keep what they had. Set `RCA_HISTORY_DIR` to keep history across restarts.
 
 ```bash
 curl -s 'http://localhost:8080/api/v1/rca/analyses?q=login&severity=HIGH&limit=10'
@@ -251,6 +251,8 @@ Columns: `id`, `created_at`, `source`, `severity`, `issue`, `root_cause`, `repo`
 curl -s 'http://localhost:8080/api/v1/rca/analyses/<analysisId>/similar?limit=3'
 # [{"id":"…","issueDescription":"Orders API times out at peak traffic","severity":"HIGH","feedback":"CORRECT","score":0.41}, …]
 ```
+
+In the chat, when a finished analysis reads like a saved past incident (a score of at least 0.3), its suggested replies get a **🕘 Seen before?** button. Pressing it, or typing "seen before?" or "have we seen this before?", lists up to 3 such incidents with their date, the root cause found then, how they were reviewed and their analysis id, straight from the history, without asking the model. The button shows in the current web app as it is, since suggested replies come from the server.
 
 New analyses learn from reviewed ones. When an analysis from `/analyze`, chat or an alert webhook starts, up to 3 reviewed past analyses that score at least 0.2 against its issue description and log summary are added to the prompt, with the root cause each one gave, its verdict and the reviewer's note. The model is told to treat them as hints and check them against the evidence. Unreviewed analyses are never added, evaluation runs never use them, and `RCA_PAST_INCIDENTS_IN_PROMPT=false` turns this off. A custom prompt set with `RCA_PROMPT_PATH` gets them through a `{{pastIncidents}}` placeholder.
 

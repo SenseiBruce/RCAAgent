@@ -261,8 +261,8 @@ public class RcaProperties {
     }
 
     /**
-     * Whether API keys, tokens, passwords and other secrets in logs and issue descriptions are
-     * masked before they are sent to the LLM.
+     * Whether API keys, tokens, passwords and other secrets in logs, issue descriptions and chat
+     * messages are masked before they are sent to the LLM.
      */
     public boolean isRedactSecrets() {
       return redactSecrets;
