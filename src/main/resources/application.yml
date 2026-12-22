@@ -40,6 +40,9 @@ rca:
     dir: ${RCA_EVAL_DIR:}
     pass-threshold: ${RCA_EVAL_PASS_THRESHOLD:0.7}
     results-dir: ${RCA_EVAL_RESULTS_DIR:}
+  rate-limit:
+    requests-per-minute: ${RCA_RATE_LIMIT_PER_MINUTE:0}
+    trust-forwarded-for: ${RCA_RATE_LIMIT_TRUST_FORWARDED_FOR:false}
   alerts:
     workers: ${RCA_ALERTS_WORKERS:2}
     queue-capacity: ${RCA_ALERTS_QUEUE_CAPACITY:20}

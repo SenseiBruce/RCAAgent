@@ -31,6 +31,7 @@ public class RcaProperties {
   private HistoryProperties history = new HistoryProperties();
   private AlertProperties alerts = new AlertProperties();
   private EvalProperties eval = new EvalProperties();
+  private RateLimitProperties rateLimit = new RateLimitProperties();
 
   public LlmProperties getLlm() {
     return llm;
@@ -78,6 +79,14 @@ public class RcaProperties {
 
   public void setAlerts(AlertProperties alerts) {
     this.alerts = alerts;
+  }
+
+  public RateLimitProperties getRateLimit() {
+    return rateLimit;
+  }
+
+  public void setRateLimit(RateLimitProperties rateLimit) {
+    this.rateLimit = rateLimit;
   }
 
   public static class LlmProperties {
@@ -735,6 +744,36 @@ public class RcaProperties {
 
     public void setPassThreshold(double passThreshold) {
       this.passThreshold = passThreshold;
+    }
+  }
+
+  /**
+   * Limits on the requests that call the LLM ({@code rca.rate-limit.*}): analyze, chat, auto-fix
+   * and GitHub run analysis, counted per client.
+   */
+  public static class RateLimitProperties {
+    private int requestsPerMinute = 0;
+    private boolean trustForwardedFor = false;
+
+    /** Requests one client may make per minute; zero or less turns the limit off. */
+    public int getRequestsPerMinute() {
+      return requestsPerMinute;
+    }
+
+    public void setRequestsPerMinute(int requestsPerMinute) {
+      this.requestsPerMinute = requestsPerMinute;
+    }
+
+    /**
+     * Whether the client is the last address in {@code X-Forwarded-For}, as when the service runs
+     * behind one load balancer; otherwise it is the connection's address.
+     */
+    public boolean isTrustForwardedFor() {
+      return trustForwardedFor;
+    }
+
+    public void setTrustForwardedFor(boolean trustForwardedFor) {
+      this.trustForwardedFor = trustForwardedFor;
     }
   }
 }
