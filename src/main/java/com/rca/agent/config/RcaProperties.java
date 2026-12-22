@@ -31,6 +31,7 @@ public class RcaProperties {
   private HistoryProperties history = new HistoryProperties();
   private AlertProperties alerts = new AlertProperties();
   private EvalProperties eval = new EvalProperties();
+  private RateLimitProperties rateLimit = new RateLimitProperties();
 
   public LlmProperties getLlm() {
     return llm;
@@ -78,6 +79,14 @@ public class RcaProperties {
 
   public void setAlerts(AlertProperties alerts) {
     this.alerts = alerts;
+  }
+
+  public RateLimitProperties getRateLimit() {
+    return rateLimit;
+  }
+
+  public void setRateLimit(RateLimitProperties rateLimit) {
+    this.rateLimit = rateLimit;
   }
 
   public static class LlmProperties {
@@ -275,8 +284,8 @@ public class RcaProperties {
     }
 
     /**
-     * Whether API keys, tokens, passwords and other secrets in logs and issue descriptions are
-     * masked before they are sent to the LLM.
+     * Whether API keys, tokens, passwords and other secrets in logs, issue descriptions and chat
+     * messages are masked before they are sent to the LLM.
      */
     public boolean isRedactSecrets() {
       return redactSecrets;
@@ -361,9 +370,11 @@ public class RcaProperties {
     private SentryAlertProperties sentry = new SentryAlertProperties();
     private AlertmanagerProperties alertmanager = new AlertmanagerProperties();
     private PagerDutyProperties pagerduty = new PagerDutyProperties();
+    private GitLabAlertProperties gitlab = new GitLabAlertProperties();
     private GenericAlertProperties generic = new GenericAlertProperties();
     private OpsgenieProperties opsgenie = new OpsgenieProperties();
     private SlackProperties slack = new SlackProperties();
+    private TeamsProperties teams = new TeamsProperties();
 
     public int getWorkers() {
       return workers;
@@ -425,6 +436,14 @@ public class RcaProperties {
       this.pagerduty = pagerduty;
     }
 
+    public GitLabAlertProperties getGitlab() {
+      return gitlab;
+    }
+
+    public void setGitlab(GitLabAlertProperties gitlab) {
+      this.gitlab = gitlab;
+    }
+
     public GenericAlertProperties getGeneric() {
       return generic;
     }
@@ -447,6 +466,14 @@ public class RcaProperties {
 
     public void setSlack(SlackProperties slack) {
       this.slack = slack;
+    }
+
+    public TeamsProperties getTeams() {
+      return teams;
+    }
+
+    public void setTeams(TeamsProperties teams) {
+      this.teams = teams;
     }
   }
 
@@ -593,6 +620,35 @@ public class RcaProperties {
   }
 
   /**
+   * GitLab pipeline webhook settings. The webhook is off while {@code token} is blank; it is the
+   * secret token set on the GitLab webhook, which GitLab sends as {@code X-Gitlab-Token}.
+   */
+  public static class GitLabAlertProperties {
+    private String token;
+    private String repoUrl;
+
+    public String getToken() {
+      return token;
+    }
+
+    public void setToken(String token) {
+      this.token = token;
+    }
+
+    /**
+     * Repository to analyze for every pipeline, such as a mirror; blank uses the pipeline's own
+     * project, or {@code rca.git.repo-url} when the project has no https URL.
+     */
+    public String getRepoUrl() {
+      return repoUrl;
+    }
+
+    public void setRepoUrl(String repoUrl) {
+      this.repoUrl = repoUrl;
+    }
+  }
+
+  /**
    * Generic JSON alert webhook settings. The webhook is off while {@code secret} is blank; senders
    * sign the body with it or send it as a bearer token.
    */
@@ -711,6 +767,23 @@ public class RcaProperties {
     }
   }
 
+  /**
+   * Microsoft Teams webhook. Nothing is posted while {@code webhookUrl} is blank; it is the URL of
+   * a Teams Workflows webhook ("Post to a channel when a webhook request is received") or an older
+   * incoming webhook, https only.
+   */
+  public static class TeamsProperties {
+    private String webhookUrl;
+
+    public String getWebhookUrl() {
+      return webhookUrl;
+    }
+
+    public void setWebhookUrl(String webhookUrl) {
+      this.webhookUrl = webhookUrl;
+    }
+  }
+
   /** Settings for the evaluation set of past incidents. */
   public static class EvalProperties {
     private boolean enabled = false;
@@ -749,6 +822,36 @@ public class RcaProperties {
 
     public void setPassThreshold(double passThreshold) {
       this.passThreshold = passThreshold;
+    }
+  }
+
+  /**
+   * Limits on the requests that call the LLM ({@code rca.rate-limit.*}): analyze, chat, auto-fix
+   * and GitHub run analysis, counted per client.
+   */
+  public static class RateLimitProperties {
+    private int requestsPerMinute = 0;
+    private boolean trustForwardedFor = false;
+
+    /** Requests one client may make per minute; zero or less turns the limit off. */
+    public int getRequestsPerMinute() {
+      return requestsPerMinute;
+    }
+
+    public void setRequestsPerMinute(int requestsPerMinute) {
+      this.requestsPerMinute = requestsPerMinute;
+    }
+
+    /**
+     * Whether the client is the last address in {@code X-Forwarded-For}, as when the service runs
+     * behind one load balancer; otherwise it is the connection's address.
+     */
+    public boolean isTrustForwardedFor() {
+      return trustForwardedFor;
+    }
+
+    public void setTrustForwardedFor(boolean trustForwardedFor) {
+      this.trustForwardedFor = trustForwardedFor;
     }
   }
 }
