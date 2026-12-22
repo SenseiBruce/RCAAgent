@@ -249,6 +249,8 @@ curl -s 'http://localhost:8080/api/v1/rca/analyses/<analysisId>/similar?limit=3'
 # [{"id":"…","issueDescription":"Orders API times out at peak traffic","severity":"HIGH","feedback":"CORRECT","score":0.41}, …]
 ```
 
+In the chat, when a finished analysis reads like a saved past incident (a score of at least 0.3), its suggested replies get a **🕘 Seen before?** button. Pressing it, or typing "seen before?" or "have we seen this before?", lists up to 3 such incidents with their date, the root cause found then, how they were reviewed and their analysis id, straight from the history, without asking the model. The button shows in the current web app as it is, since suggested replies come from the server.
+
 New analyses learn from reviewed ones. When an analysis from `/analyze`, chat or an alert webhook starts, up to 3 reviewed past analyses that score at least 0.2 against its issue description and log summary are added to the prompt, with the root cause each one gave, its verdict and the reviewer's note. The model is told to treat them as hints and check them against the evidence. Unreviewed analyses are never added, evaluation runs never use them, and `RCA_PAST_INCIDENTS_IN_PROMPT=false` turns this off. A custom prompt set with `RCA_PROMPT_PATH` gets them through a `{{pastIncidents}}` placeholder.
 
 ### Postmortem drafts

@@ -14,6 +14,7 @@
 
 ### Added
 
+- Chat: after an analysis that reads like a saved past incident, a "🕘 Seen before?" suggested reply lists up to 3 such incidents with their date, root cause then, review and id, from the history and without a model call
 - Saved analyses are masked for secrets with the same rules as the prompt (API keys, passwords, JWTs, private keys, URL credentials) in the issue description, repository, root cause, evidence, recommendations and review notes; before, only GitHub tokens and URL credentials were; `RCA_REDACT_SECRETS=false` keeps the old masking
 - Chat messages are masked for secrets too (API keys, tokens, passwords, connection strings in pasted logs) before they are kept in the conversation and sent to the LLM; `RCA_REDACT_SECRETS=false` turns it off with the rest
 - `GET /api/v1/rca/analyses/export` downloads saved analyses as CSV (the list's filters plus `days`, up to 10000 rows) for spreadsheets and incident reviews; fields that a spreadsheet would run as a formula get a leading `'`
