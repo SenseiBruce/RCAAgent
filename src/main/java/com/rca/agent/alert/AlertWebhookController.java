@@ -19,10 +19,14 @@ import org.springframework.web.bind.annotation.RestController;
  *       are analyzed. Signed with {@code GITHUB_WEBHOOK_SECRET}.
  *   <li>{@code POST /api/v1/rca/webhooks/sentry} — Sentry alert rules and new issues. Signed with
  *       {@code SENTRY_WEBHOOK_SECRET}.
+ *   <li>{@code POST /api/v1/rca/webhooks/circleci} — CircleCI {@code workflow-completed} events;
+ *       failed and errored workflows are analyzed. Signed with {@code CIRCLECI_WEBHOOK_SECRET}.
  *   <li>{@code POST /api/v1/rca/webhooks/alertmanager} — Prometheus Alertmanager; firing alert
  *       groups are analyzed. Authorized with the bearer token {@code ALERTMANAGER_WEBHOOK_TOKEN}.
  *   <li>{@code POST /api/v1/rca/webhooks/pagerduty} — PagerDuty v3 webhooks; triggered and reopened
  *       incidents are analyzed. Signed with {@code PAGERDUTY_WEBHOOK_SECRET}.
+ *   <li>{@code POST /api/v1/rca/webhooks/gitlab} — GitLab pipeline events; failed pipelines are
+ *       analyzed. Authorized with {@code GITLAB_WEBHOOK_TOKEN}, sent as {@code X-Gitlab-Token}.
  *   <li>{@code POST /api/v1/rca/webhooks/generic} — a plain JSON alert from any tool that can send
  *       one. Signed with, or authorized by the bearer token, {@code GENERIC_WEBHOOK_SECRET}.
  *   <li>{@code POST /api/v1/rca/webhooks/opsgenie} — Opsgenie webhook integrations; newly created
@@ -33,7 +37,8 @@ import org.springframework.web.bind.annotation.RestController;
  * </ul>
  *
  * <p>Each answers 202 once the analysis is queued; the result is saved to history and posted to
- * Slack when {@code SLACK_WEBHOOK_URL} is set.
+ * Slack when {@code SLACK_WEBHOOK_URL} is set, and to Microsoft Teams when {@code
+ * TEAMS_WEBHOOK_URL} is set.
  */
 @RestController
 @RequestMapping("/api/v1/rca/webhooks")
@@ -67,6 +72,17 @@ public class AlertWebhookController {
     return toResponse(alertService.handleSentry(resource, signature, body));
   }
 
+  @PostMapping("/circleci")
+  public ResponseEntity<Map<String, String>> circleci(
+      @RequestHeader(value = "circleci-event-type", required = false) String event,
+      @RequestHeader(value = "circleci-signature", required = false) String signature,
+      HttpServletRequest request)
+      throws IOException {
+    byte[] body = readBounded(request);
+    if (body == null) return toResponse(alertService.rejectOversizedCircleCi());
+    return toResponse(alertService.handleCircleCi(event, signature, body));
+  }
+
   @PostMapping("/alertmanager")
   public ResponseEntity<Map<String, String>> alertmanager(
       @RequestHeader(value = "Authorization", required = false) String authorization,
@@ -85,6 +101,17 @@ public class AlertWebhookController {
     byte[] body = readBounded(request);
     if (body == null) return toResponse(alertService.rejectOversizedPagerDuty());
     return toResponse(alertService.handlePagerDuty(signature, body));
+  }
+
+  @PostMapping("/gitlab")
+  public ResponseEntity<Map<String, String>> gitlab(
+      @RequestHeader(value = "X-Gitlab-Event", required = false) String event,
+      @RequestHeader(value = "X-Gitlab-Token", required = false) String token,
+      HttpServletRequest request)
+      throws IOException {
+    byte[] body = readBounded(request);
+    if (body == null) return toResponse(alertService.rejectOversizedGitLab());
+    return toResponse(alertService.handleGitLab(event, token, body));
   }
 
   @PostMapping("/generic")

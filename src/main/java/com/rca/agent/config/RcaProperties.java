@@ -26,11 +26,13 @@ import org.springframework.context.annotation.Configuration;
 public class RcaProperties {
 
   private LlmProperties llm = new LlmProperties();
+  private AnalysisCacheProperties analysisCache = new AnalysisCacheProperties();
   private GitProperties git = new GitProperties();
   private LogProperties log = new LogProperties();
   private HistoryProperties history = new HistoryProperties();
   private AlertProperties alerts = new AlertProperties();
   private EvalProperties eval = new EvalProperties();
+  private RateLimitProperties rateLimit = new RateLimitProperties();
 
   public LlmProperties getLlm() {
     return llm;
@@ -38,6 +40,14 @@ public class RcaProperties {
 
   public void setLlm(LlmProperties llm) {
     this.llm = llm;
+  }
+
+  public AnalysisCacheProperties getAnalysisCache() {
+    return analysisCache;
+  }
+
+  public void setAnalysisCache(AnalysisCacheProperties analysisCache) {
+    this.analysisCache = analysisCache;
   }
 
   public GitProperties getGit() {
@@ -80,9 +90,18 @@ public class RcaProperties {
     this.alerts = alerts;
   }
 
+  public RateLimitProperties getRateLimit() {
+    return rateLimit;
+  }
+
+  public void setRateLimit(RateLimitProperties rateLimit) {
+    this.rateLimit = rateLimit;
+  }
+
   public static class LlmProperties {
     private String provider = "openrouter";
     private int maxTokens = 16384;
+    private int promptMaxChars = 100_000;
     private BedrockProperties bedrock = new BedrockProperties();
     private OpenAiProperties openai = new OpenAiProperties();
     private OpenRouterProperties openrouter = new OpenRouterProperties();
@@ -101,6 +120,19 @@ public class RcaProperties {
 
     public void setMaxTokens(int maxTokens) {
       this.maxTokens = maxTokens;
+    }
+
+    /**
+     * Largest RCA prompt sent to the provider, in characters; longer prompts have their longest
+     * sections (logs, code, git history, past incidents) shortened. {@code 0} or less means no
+     * limit.
+     */
+    public int getPromptMaxChars() {
+      return promptMaxChars;
+    }
+
+    public void setPromptMaxChars(int promptMaxChars) {
+      this.promptMaxChars = promptMaxChars;
     }
 
     public BedrockProperties getBedrock() {
@@ -125,6 +157,31 @@ public class RcaProperties {
 
     public void setOpenrouter(OpenRouterProperties openrouter) {
       this.openrouter = openrouter;
+    }
+  }
+
+  /**
+   * Cache of recent analyses: the same request sent again within {@code ttl} gets the earlier
+   * answer without another LLM call. A {@code ttl} of zero turns it off.
+   */
+  public static class AnalysisCacheProperties {
+    private Duration ttl = Duration.ofMinutes(10);
+    private int maxEntries = 100;
+
+    public Duration getTtl() {
+      return ttl;
+    }
+
+    public void setTtl(Duration ttl) {
+      this.ttl = ttl;
+    }
+
+    public int getMaxEntries() {
+      return maxEntries;
+    }
+
+    public void setMaxEntries(int maxEntries) {
+      this.maxEntries = maxEntries;
     }
   }
 
@@ -261,8 +318,8 @@ public class RcaProperties {
     }
 
     /**
-     * Whether API keys, tokens, passwords and other secrets in logs and issue descriptions are
-     * masked before they are sent to the LLM.
+     * Whether API keys, tokens, passwords and other secrets in logs, issue descriptions and chat
+     * messages are masked before they are sent to the LLM.
      */
     public boolean isRedactSecrets() {
       return redactSecrets;
@@ -346,11 +403,14 @@ public class RcaProperties {
     private Duration dedupWindow = Duration.ofMinutes(30);
     private GitHubAlertProperties github = new GitHubAlertProperties();
     private SentryAlertProperties sentry = new SentryAlertProperties();
+    private CircleCiAlertProperties circleci = new CircleCiAlertProperties();
     private AlertmanagerProperties alertmanager = new AlertmanagerProperties();
     private PagerDutyProperties pagerduty = new PagerDutyProperties();
+    private GitLabAlertProperties gitlab = new GitLabAlertProperties();
     private GenericAlertProperties generic = new GenericAlertProperties();
     private OpsgenieProperties opsgenie = new OpsgenieProperties();
     private SlackProperties slack = new SlackProperties();
+    private TeamsProperties teams = new TeamsProperties();
 
     public int getWorkers() {
       return workers;
@@ -404,6 +464,14 @@ public class RcaProperties {
       this.sentry = sentry;
     }
 
+    public CircleCiAlertProperties getCircleci() {
+      return circleci;
+    }
+
+    public void setCircleci(CircleCiAlertProperties circleci) {
+      this.circleci = circleci;
+    }
+
     public AlertmanagerProperties getAlertmanager() {
       return alertmanager;
     }
@@ -418,6 +486,14 @@ public class RcaProperties {
 
     public void setPagerduty(PagerDutyProperties pagerduty) {
       this.pagerduty = pagerduty;
+    }
+
+    public GitLabAlertProperties getGitlab() {
+      return gitlab;
+    }
+
+    public void setGitlab(GitLabAlertProperties gitlab) {
+      this.gitlab = gitlab;
     }
 
     public GenericAlertProperties getGeneric() {
@@ -442,6 +518,14 @@ public class RcaProperties {
 
     public void setSlack(SlackProperties slack) {
       this.slack = slack;
+    }
+
+    public TeamsProperties getTeams() {
+      return teams;
+    }
+
+    public void setTeams(TeamsProperties teams) {
+      this.teams = teams;
     }
   }
 
@@ -547,6 +631,35 @@ public class RcaProperties {
   }
 
   /**
+   * CircleCI webhook settings. The webhook is off while {@code secret} is blank; it is the secret
+   * set on the CircleCI project's webhook, which signs each delivery.
+   */
+  public static class CircleCiAlertProperties {
+    private String secret;
+    private String repoUrl;
+
+    public String getSecret() {
+      return secret;
+    }
+
+    public void setSecret(String secret) {
+      this.secret = secret;
+    }
+
+    /**
+     * Repository to analyze for every workflow, such as a mirror; blank uses the pipeline's own
+     * repository, or {@code rca.git.repo-url} when the pipeline names no https repository.
+     */
+    public String getRepoUrl() {
+      return repoUrl;
+    }
+
+    public void setRepoUrl(String repoUrl) {
+      this.repoUrl = repoUrl;
+    }
+  }
+
+  /**
    * Prometheus Alertmanager webhook settings. The webhook is off while {@code token} is blank;
    * Alertmanager sends it as a bearer token ({@code http_config.authorization.credentials}).
    */
@@ -613,6 +726,35 @@ public class RcaProperties {
 
     public void setBranch(String branch) {
       this.branch = branch;
+    }
+  }
+
+  /**
+   * GitLab pipeline webhook settings. The webhook is off while {@code token} is blank; it is the
+   * secret token set on the GitLab webhook, which GitLab sends as {@code X-Gitlab-Token}.
+   */
+  public static class GitLabAlertProperties {
+    private String token;
+    private String repoUrl;
+
+    public String getToken() {
+      return token;
+    }
+
+    public void setToken(String token) {
+      this.token = token;
+    }
+
+    /**
+     * Repository to analyze for every pipeline, such as a mirror; blank uses the pipeline's own
+     * project, or {@code rca.git.repo-url} when the project has no https URL.
+     */
+    public String getRepoUrl() {
+      return repoUrl;
+    }
+
+    public void setRepoUrl(String repoUrl) {
+      this.repoUrl = repoUrl;
     }
   }
 
@@ -735,6 +877,23 @@ public class RcaProperties {
     }
   }
 
+  /**
+   * Microsoft Teams webhook. Nothing is posted while {@code webhookUrl} is blank; it is the URL of
+   * a Teams Workflows webhook ("Post to a channel when a webhook request is received") or an older
+   * incoming webhook, https only.
+   */
+  public static class TeamsProperties {
+    private String webhookUrl;
+
+    public String getWebhookUrl() {
+      return webhookUrl;
+    }
+
+    public void setWebhookUrl(String webhookUrl) {
+      this.webhookUrl = webhookUrl;
+    }
+  }
+
   /** Settings for the evaluation set of past incidents. */
   public static class EvalProperties {
     private boolean enabled = false;
@@ -773,6 +932,36 @@ public class RcaProperties {
 
     public void setPassThreshold(double passThreshold) {
       this.passThreshold = passThreshold;
+    }
+  }
+
+  /**
+   * Limits on the requests that call the LLM ({@code rca.rate-limit.*}): analyze, chat, auto-fix
+   * and GitHub run analysis, counted per client.
+   */
+  public static class RateLimitProperties {
+    private int requestsPerMinute = 0;
+    private boolean trustForwardedFor = false;
+
+    /** Requests one client may make per minute; zero or less turns the limit off. */
+    public int getRequestsPerMinute() {
+      return requestsPerMinute;
+    }
+
+    public void setRequestsPerMinute(int requestsPerMinute) {
+      this.requestsPerMinute = requestsPerMinute;
+    }
+
+    /**
+     * Whether the client is the last address in {@code X-Forwarded-For}, as when the service runs
+     * behind one load balancer; otherwise it is the connection's address.
+     */
+    public boolean isTrustForwardedFor() {
+      return trustForwardedFor;
+    }
+
+    public void setTrustForwardedFor(boolean trustForwardedFor) {
+      this.trustForwardedFor = trustForwardedFor;
     }
   }
 }

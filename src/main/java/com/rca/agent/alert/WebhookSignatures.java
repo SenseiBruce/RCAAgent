@@ -68,6 +68,19 @@ public final class WebhookSignatures {
   }
 
   /**
+   * Checks CircleCI's {@code circleci-signature} header: comma-separated {@code v1=<hex>}
+   * signatures, any of which may match.
+   *
+   * @param secret the webhook's secret
+   * @param body the raw request body
+   * @param header the header value
+   * @return whether a signature matches
+   */
+  public static boolean verifyCircleCi(String secret, byte[] body, String header) {
+    return verifyPagerDuty(secret, body, header);
+  }
+
+  /**
    * Checks an {@code Authorization: Bearer <token>} header, as Alertmanager sends it.
    *
    * @param token the expected token
@@ -83,6 +96,18 @@ public final class WebhookSignatures {
     }
     byte[] given = digest(trimmed.substring(BEARER.length()).trim());
     return MessageDigest.isEqual(digest(token), given);
+  }
+
+  /**
+   * Checks a header that carries the shared token as it is, as GitLab sends {@code X-Gitlab-Token}.
+   *
+   * @param token the expected token
+   * @param header the header value
+   * @return whether the header is that token
+   */
+  public static boolean verifyToken(String token, String header) {
+    if (token == null || token.isEmpty() || header == null) return false;
+    return MessageDigest.isEqual(digest(token), digest(header.trim()));
   }
 
   /** Hashes before comparing, so the comparison takes the same time whatever the lengths. */
