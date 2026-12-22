@@ -92,6 +92,7 @@ public class RcaProperties {
   public static class LlmProperties {
     private String provider = "openrouter";
     private int maxTokens = 16384;
+    private int promptMaxChars = 100_000;
     private BedrockProperties bedrock = new BedrockProperties();
     private OpenAiProperties openai = new OpenAiProperties();
     private OpenRouterProperties openrouter = new OpenRouterProperties();
@@ -110,6 +111,19 @@ public class RcaProperties {
 
     public void setMaxTokens(int maxTokens) {
       this.maxTokens = maxTokens;
+    }
+
+    /**
+     * Largest RCA prompt sent to the provider, in characters; longer prompts have their longest
+     * sections (logs, code, git history, past incidents) shortened. {@code 0} or less means no
+     * limit.
+     */
+    public int getPromptMaxChars() {
+      return promptMaxChars;
+    }
+
+    public void setPromptMaxChars(int promptMaxChars) {
+      this.promptMaxChars = promptMaxChars;
     }
 
     public BedrockProperties getBedrock() {

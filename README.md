@@ -94,6 +94,7 @@ See [`.env.example`](.env.example) for every environment variable. Common values
 |----------|---------|---------|
 | `LLM_PROVIDER` | `fake`, `openrouter`, `openai`, or `bedrock` | `openrouter` without a profile; `fake` when `offline` is active unless `LLM_PROVIDER` is set |
 | `OPENROUTER_API_KEY` | OpenRouter key | empty |
+| `RCA_PROMPT_MAX_CHARS` | Largest analysis prompt sent to the LLM, in characters; longer logs, code and git history are shortened to fit (`0` = no limit) | `100000` |
 | `OPENAI_API_KEY` | OpenAI key | empty |
 | `AWS_REGION` | Bedrock region | `us-east-1` |
 | `GITHUB_TOKEN` | Optional; needed only for auto-fix PRs | empty |
@@ -173,6 +174,10 @@ curl -s http://localhost:8080/api/v1/rca/analyze \
   -H 'Content-Type: application/json' \
   -d '{"issueDescription":"NullPointerException on login","logContent":"ERROR NPE at UserService.java:42"}'
 ```
+
+### Prompt size
+
+A huge log paste or a long git history can make a prompt bigger than the model accepts, and costs more on every call. Analysis prompts are kept under `RCA_PROMPT_MAX_CHARS` characters (default `100000`, about 25,000 tokens): when a prompt would be longer, its longest sections (log summary, code context, git history, past incidents) are shortened, each to the same size, while shorter sections and the issue description stay whole. A shortened section keeps its start and its end, cut at line ends, with a note such as `[... 58535 characters left out to fit the prompt size limit ...]` where the middle was, so the first errors and the last ones both reach the model. The service log names what was cut. Raise the limit for models with a bigger context window, or set `0` to send everything.
 
 ### Suspect commits
 

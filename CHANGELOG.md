@@ -14,6 +14,7 @@
 
 ### Added
 
+- Analysis prompts are kept under `RCA_PROMPT_MAX_CHARS` characters (default 100000, `0` = no limit): the longest sections (logs, code, git history, past incidents) are shortened to fit, keeping their start and end with a note of how much was left out, so a huge log paste no longer makes the LLM provider reject the request
 - More log formats: syslog (RFC 3164 and 5424), klog (Kubernetes components), logfmt (slog, logrus, go-kit), Kubernetes node log lines (`stdout F` / `stderr F`), Docker `json-file` records with their stack traces put back together, pino/bunyan numeric levels, epoch timestamps, `journalctl -o json`, Google Cloud `textPayload`, structlog and ECS `log.level`
 - `RCA_RATE_LIMIT_PER_MINUTE` caps the requests that call the LLM (analyze, chat, auto-fix, GitHub run analysis) per client per minute; past it the service answers `429` with `Retry-After`; `RCA_RATE_LIMIT_TRUST_FORWARDED_FOR=true` counts clients behind a load balancer by `X-Forwarded-For`. Off by default
 - Saved analyses can be filtered by `source` (what started them), `repo` (part of the repository path or URL) and `commit` (a hash or its first 4+ hex digits that the analysis named as a suspect or related commit), in `GET /api/v1/rca/analyses` and the CSV export, so you can list every incident a commit was blamed for
