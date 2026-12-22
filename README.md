@@ -97,6 +97,7 @@ See [`.env.example`](.env.example) for every environment variable. Common values
 | `RCA_PROMPT_MAX_CHARS` | Largest analysis prompt sent to the LLM, in characters; longer logs, code and git history are shortened to fit (`0` = no limit) | `100000` |
 | `OPENAI_API_KEY` | OpenAI key | empty |
 | `AWS_REGION` | Bedrock region | `us-east-1` |
+| `RCA_ANALYSIS_CACHE_TTL` | The same analysis request sent again within this time gets the earlier answer, with no new LLM call (`0` turns it off) | `10m` |
 | `GITHUB_TOKEN` | Optional; needed only for auto-fix PRs | empty |
 | `RCA_REDACT_SECRETS` | Mask API keys, tokens, passwords, private keys and URL credentials in logs, the issue description and chat messages before they are sent to the LLM | `true` |
 | `RCA_HISTORY_ENABLED` | Save each analysis so it can be listed and reopened | `true` |
@@ -182,6 +183,10 @@ A huge log paste or a long git history can make a prompt bigger than the model a
 ### Suspect commits
 
 When an analysis has a repository and its logs point at files and lines (a stack trace, `file:line`), the response's `suspectCommits` lists up to 3 commits from the time window that most likely caused it: first those that last changed the lines around an error line (from `git blame`, 3 lines either side), then those that changed a file the errors point at. Each comes with its reasons, such as `last changed the lines around UserService.java:42`. They are also given to the model as suspects to check against the evidence, shown as the likely culprit in the chat, listed with their reasons under **Suspect changes** in the chat's result card and in **Past analyses**, and listed in the postmortem draft. A file named only by its name, as in a Java stack trace, is looked up in the repository first, so blame works for it too.
+
+### Repeat requests
+
+Sending the same analysis again soon after, such as a double click, a client retry or a teammate pasting the same logs, doesn't pay for a second LLM call: within `RCA_ANALYSIS_CACHE_TTL` (default `10m`) a request with the same issue description, log content, repository, branch and time window gets the earlier answer, with the same `analysisId` and `analyzedAt`, and no second analysis is saved. A request that arrives while the same one is still running waits for it and shares its answer. Requests that read `logFilePath` from disk are never cached, a failed analysis is not kept, and an answer whose saved analysis was deleted since is analyzed again. Up to `RCA_ANALYSIS_CACHE_MAX_ENTRIES` (default `100`) answers are kept in memory, as hashes of the requests. New commits pushed to the repository within the window are not seen until it ends, so set `RCA_ANALYSIS_CACHE_TTL=0` to always analyze afresh. Hits, misses and shared answers are counted in the `rca_analysis_cache_total` metric at `/actuator/prometheus`.
 
 ### Analyze a GitHub Actions run
 

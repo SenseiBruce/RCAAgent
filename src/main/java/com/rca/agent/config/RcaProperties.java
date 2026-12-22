@@ -26,6 +26,7 @@ import org.springframework.context.annotation.Configuration;
 public class RcaProperties {
 
   private LlmProperties llm = new LlmProperties();
+  private AnalysisCacheProperties analysisCache = new AnalysisCacheProperties();
   private GitProperties git = new GitProperties();
   private LogProperties log = new LogProperties();
   private HistoryProperties history = new HistoryProperties();
@@ -39,6 +40,14 @@ public class RcaProperties {
 
   public void setLlm(LlmProperties llm) {
     this.llm = llm;
+  }
+
+  public AnalysisCacheProperties getAnalysisCache() {
+    return analysisCache;
+  }
+
+  public void setAnalysisCache(AnalysisCacheProperties analysisCache) {
+    this.analysisCache = analysisCache;
   }
 
   public GitProperties getGit() {
@@ -148,6 +157,31 @@ public class RcaProperties {
 
     public void setOpenrouter(OpenRouterProperties openrouter) {
       this.openrouter = openrouter;
+    }
+  }
+
+  /**
+   * Cache of recent analyses: the same request sent again within {@code ttl} gets the earlier
+   * answer without another LLM call. A {@code ttl} of zero turns it off.
+   */
+  public static class AnalysisCacheProperties {
+    private Duration ttl = Duration.ofMinutes(10);
+    private int maxEntries = 100;
+
+    public Duration getTtl() {
+      return ttl;
+    }
+
+    public void setTtl(Duration ttl) {
+      this.ttl = ttl;
+    }
+
+    public int getMaxEntries() {
+      return maxEntries;
+    }
+
+    public void setMaxEntries(int maxEntries) {
+      this.maxEntries = maxEntries;
     }
   }
 

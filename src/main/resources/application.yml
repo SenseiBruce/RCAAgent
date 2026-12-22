@@ -21,6 +21,9 @@ rca:
       api-key: ${OPENROUTER_API_KEY:}
       model: ${OPENROUTER_MODEL:anthropic/claude-3.5-sonnet}
       base-url: ${OPENROUTER_BASE_URL:https://openrouter.ai/api/v1}
+  analysis-cache:
+    ttl: ${RCA_ANALYSIS_CACHE_TTL:10m}
+    max-entries: ${RCA_ANALYSIS_CACHE_MAX_ENTRIES:100}
   git:
     default-branch: ${GIT_DEFAULT_BRANCH:main}
     max-commits: ${GIT_MAX_COMMITS:50}
