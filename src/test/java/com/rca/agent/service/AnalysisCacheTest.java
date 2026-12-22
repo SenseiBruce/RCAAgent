@@ -89,7 +89,7 @@ class AnalysisCacheTest {
 
     assertThat(AnalysisCache.key(a)).isNotEqualTo(AnalysisCache.key(b));
     assertThat(AnalysisCache.key(c)).isNotEqualTo(AnalysisCache.key(d));
-    assertThat(AnalysisCache.key(a)).hasSize(64).doesNotContain("ab");
+    assertThat(AnalysisCache.key(a)).matches("[0-9a-f]{64}");
   }
 
   @Test
