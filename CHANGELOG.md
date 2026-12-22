@@ -14,6 +14,7 @@
 
 ### Added
 
+- More log formats: syslog (RFC 3164 and 5424), klog (Kubernetes components), logfmt (slog, logrus, go-kit), Kubernetes node log lines (`stdout F` / `stderr F`), Docker `json-file` records with their stack traces put back together, pino/bunyan numeric levels, epoch timestamps, `journalctl -o json`, Google Cloud `textPayload`, structlog and ECS `log.level`
 - `RCA_RATE_LIMIT_PER_MINUTE` caps the requests that call the LLM (analyze, chat, auto-fix, GitHub run analysis) per client per minute; past it the service answers `429` with `Retry-After`; `RCA_RATE_LIMIT_TRUST_FORWARDED_FOR=true` counts clients behind a load balancer by `X-Forwarded-For`. Off by default
 - Saved analyses can be filtered by `source` (what started them), `repo` (part of the repository path or URL) and `commit` (a hash or its first 4+ hex digits that the analysis named as a suspect or related commit), in `GET /api/v1/rca/analyses` and the CSV export, so you can list every incident a commit was blamed for
 - The weekly incident digest is posted to Microsoft Teams too, as an Adaptive Card, when `TEAMS_WEBHOOK_URL` is set (on `SLACK_DIGEST_CRON`, with or without Slack); preview it with `GET /api/v1/rca/analyses/digest?format=teams`
