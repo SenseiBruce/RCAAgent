@@ -172,7 +172,7 @@ Machine-readable schema: [docs/openapi.yaml](docs/openapi.yaml). Request bodies 
 | `POST` | `/api/v1/rca/fix` | Generate a fix PR (`X-GitHub-Token` header) |
 | `GET` | `/api/v1/rca/health` | Liveness string |
 | `GET` | `/actuator/health` | Spring Actuator health |
-| `GET` | `/actuator/prometheus` | Metrics |
+| `GET` | `/actuator/prometheus` | Metrics, including every LLM call: `rca_llm_requests_total` (by `provider`, `outcome` and `error` class), `rca_llm_duration_seconds`, prompt and answer sizes (`rca_llm_prompt_chars`, `rca_llm_response_chars`) and calls waiting now (`rca_llm_in_flight`) |
 
 Minimal analyze request (works with the fake provider):
 
