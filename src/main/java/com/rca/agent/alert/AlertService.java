@@ -246,6 +246,45 @@ public class AlertService {
   }
 
   /**
+   * Handles a GitLab webhook delivery. Only pipeline events for failed pipelines start an analysis.
+   *
+   * @param eventType the {@code X-Gitlab-Event} header
+   * @param token the {@code X-Gitlab-Token} header
+   * @param body the raw body
+   * @return the answer for GitLab
+   */
+  public WebhookResult handleGitLab(String eventType, String token, byte[] body) {
+    var gitlab = properties.getAlerts().getGitlab();
+    Optional<WebhookResult> rejected =
+        checkDelivery(GitLabPipelineParser.SOURCE, gitlab.getToken(), body);
+    if (rejected.isPresent()) return rejected.get();
+    if (!WebhookSignatures.verifyToken(gitlab.getToken(), token)) {
+      return count(
+          GitLabPipelineParser.SOURCE,
+          "bad_token",
+          WebhookResult.error(401, "BadToken", "X-Gitlab-Token does not match"));
+    }
+    if (!"Pipeline Hook".equals(eventType)) {
+      return count(
+          GitLabPipelineParser.SOURCE,
+          "ignored",
+          WebhookResult.ignored("Only pipeline events start an analysis"));
+    }
+    Optional<JsonNode> payload = readJson(body);
+    if (payload.isEmpty()) return count(GitLabPipelineParser.SOURCE, "bad_json", badJson());
+    String override = blankToNull(gitlab.getRepoUrl());
+    String fallback = blankToNull(properties.getGit().getRepoUrl());
+    return GitLabPipelineParser.parse(payload.get(), override, fallback)
+        .map(this::submit)
+        .orElseGet(
+            () ->
+                count(
+                    GitLabPipelineParser.SOURCE,
+                    "ignored",
+                    WebhookResult.ignored("Only failed pipelines start an analysis")));
+  }
+
+  /**
    * Handles a generic JSON alert. The sender proves it knows the secret either by signing the body
    * ({@code X-RCA-Signature: sha256=<hex>}) or by sending it as a bearer token.
    *
@@ -334,6 +373,12 @@ public class AlertService {
   public WebhookResult rejectOversizedPagerDuty() {
     return rejectOversized(
         PagerDutyParser.SOURCE, properties.getAlerts().getPagerduty().getSecret());
+  }
+
+  /** Answers a GitLab delivery whose body was over {@link #MAX_BODY_BYTES} and not read. */
+  public WebhookResult rejectOversizedGitLab() {
+    return rejectOversized(
+        GitLabPipelineParser.SOURCE, properties.getAlerts().getGitlab().getToken());
   }
 
   /** Answers a generic delivery whose body was over {@link #MAX_BODY_BYTES} and not read. */

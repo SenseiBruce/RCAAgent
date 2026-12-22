@@ -97,7 +97,7 @@ See [`.env.example`](.env.example) for every environment variable. Common values
 | `OPENAI_API_KEY` | OpenAI key | empty |
 | `AWS_REGION` | Bedrock region | `us-east-1` |
 | `GITHUB_TOKEN` | Optional; needed only for auto-fix PRs | empty |
-| `RCA_REDACT_SECRETS` | Mask API keys, tokens, passwords, private keys and URL credentials in logs and the issue description before they are sent to the LLM | `true` |
+| `RCA_REDACT_SECRETS` | Mask API keys, tokens, passwords, private keys and URL credentials in logs, the issue description and chat messages before they are sent to the LLM | `true` |
 | `RCA_HISTORY_ENABLED` | Save each analysis so it can be listed and reopened | `true` |
 | `RCA_HISTORY_DIR` | Directory for saved analyses (one JSON file each); blank keeps them in memory only | empty |
 | `RCA_HISTORY_MAX_ENTRIES` | Oldest analyses are dropped past this count | `500` |
@@ -110,6 +110,8 @@ See [`.env.example`](.env.example) for every environment variable. Common values
 | `ALERTMANAGER_REPO_URL` / `ALERTMANAGER_REPO_BRANCH` | Repository and branch to analyze for Alertmanager alerts | `GIT_REPO_URL`, default branch |
 | `PAGERDUTY_WEBHOOK_SECRET` | Turns on the PagerDuty webhook; the secret PagerDuty shows when you add the webhook subscription | empty (off) |
 | `PAGERDUTY_REPO_URL` / `PAGERDUTY_REPO_BRANCH` | Repository and branch to analyze for PagerDuty incidents | `GIT_REPO_URL`, default branch |
+| `GITLAB_WEBHOOK_TOKEN` | Turns on the GitLab pipeline webhook; the secret token set on the GitLab webhook | empty (off) |
+| `GITLAB_REPO_URL` | Repository to analyze for every GitLab pipeline, such as a mirror | the pipeline's project |
 | `GENERIC_WEBHOOK_SECRET` | Turns on the generic JSON alert webhook; senders sign the body with it or send it as a bearer token | empty (off) |
 | `GENERIC_REPO_URL` / `GENERIC_REPO_BRANCH` | Repository and branch to analyze when a generic alert names none | `GIT_REPO_URL`, default branch |
 | `OPSGENIE_WEBHOOK_TOKEN` | Turns on the Opsgenie webhook; the bearer token you add to the Opsgenie webhook integration as a custom header | empty (off) |
@@ -150,6 +152,7 @@ Machine-readable schema: [docs/openapi.yaml](docs/openapi.yaml). Request bodies 
 | `POST` | `/api/v1/rca/webhooks/sentry` | Sentry alert-rule and new-issue webhook |
 | `POST` | `/api/v1/rca/webhooks/alertmanager` | Prometheus Alertmanager webhook; firing alert groups start an analysis |
 | `POST` | `/api/v1/rca/webhooks/pagerduty` | PagerDuty v3 webhook; triggered and reopened incidents start an analysis |
+| `POST` | `/api/v1/rca/webhooks/gitlab` | GitLab pipeline webhook; failed pipelines start an analysis |
 | `POST` | `/api/v1/rca/webhooks/opsgenie` | Opsgenie webhook integration; newly created alerts start an analysis |
 | `POST` | `/api/v1/rca/webhooks/generic` | A plain JSON alert from any tool (Datadog, Grafana, a script); starts an analysis |
 | `GET` | `/api/v1/rca/eval/cases` | Evaluation cases (needs `RCA_EVAL_ENABLED=true`) |
@@ -195,11 +198,11 @@ Stack traces stay with the line that logged them, so the model sees an error tog
 
 ### Secrets in logs
 
-Before log lines and the issue description go to the LLM provider, secrets in them are masked as `[REDACTED:<kind>]`, so the model still sees that a value was there: AWS access key ids, GitHub, Slack, OpenAI, Anthropic, Stripe and Google API keys, JWTs, `Bearer`/`Basic` credentials, PEM private keys, the user and password in URLs (`postgres://app:pw@db` becomes `postgres://[REDACTED:url-credentials]@db`), and values after keys such as `password`, `secret`, `token`, `api_key` or `X-Api-Key` (`password=hunter2`, `"api_key": "..."`). Values that hide nothing (`null`, `${DB_SECRET}`, `****`, a plain lowercase word as in `token: expired`) and names like `max_tokens` or `PasswordPolicy.java:31` are left alone. Source code and git history in the prompt are not masked. Set `RCA_REDACT_SECRETS=false` to send logs as they are.
+Before log lines, the issue description and chat messages go to the LLM provider, secrets in them are masked as `[REDACTED:<kind>]`, so the model still sees that a value was there: AWS access key ids, GitHub, Slack, OpenAI, Anthropic, Stripe and Google API keys, JWTs, `Bearer`/`Basic` credentials, PEM private keys, the user and password in URLs (`postgres://app:pw@db` becomes `postgres://[REDACTED:url-credentials]@db`), and values after keys such as `password`, `secret`, `token`, `api_key` or `X-Api-Key` (`password=hunter2`, `"api_key": "..."`). Values that hide nothing (`null`, `${DB_SECRET}`, `****`, a plain lowercase word as in `token: expired`) and names like `max_tokens` or `PasswordPolicy.java:31` are left alone. In the chat, a message is masked before it is kept in the conversation, so a log pasted with a password in it never reaches the model, on that turn or later ones (a GitHub token pasted for auto-fix is still taken out and kept for the fix, as before). Source code and git history in the prompt are not masked. Set `RCA_REDACT_SECRETS=false` to send logs and messages as they are.
 
 ### Analysis history
 
-Every analysis from `/analyze` and from chat is saved, and the response carries its `analysisId`. Raw log content is not stored, and GitHub tokens and credentials in URLs are masked before saving. Set `RCA_HISTORY_DIR` to keep history across restarts.
+Every analysis from `/analyze` and from chat is saved, and the response carries its `analysisId`. Raw log content is not stored, and secrets in what is stored (the issue description, repository, root cause, evidence, recommendations and review notes) are masked before saving, as `[REDACTED:<kind>]`, with the same rules as the text sent to the LLM (see [Secrets in logs](#secrets-in-logs)); the analyze response itself is returned as it is. With `RCA_REDACT_SECRETS=false`, only GitHub tokens and credentials in URLs are masked. Analyses saved before this masking keep what they had. Set `RCA_HISTORY_DIR` to keep history across restarts.
 
 ```bash
 curl -s 'http://localhost:8080/api/v1/rca/analyses?q=login&severity=HIGH&limit=10'
@@ -250,6 +253,8 @@ curl -s 'http://localhost:8080/api/v1/rca/analyses/<analysisId>/similar?limit=3'
 # [{"id":"…","issueDescription":"Orders API times out at peak traffic","severity":"HIGH","feedback":"CORRECT","score":0.41}, …]
 ```
 
+In the chat, when a finished analysis reads like a saved past incident (a score of at least 0.3), its suggested replies get a **🕘 Seen before?** button. Pressing it, or typing "seen before?" or "have we seen this before?", lists up to 3 such incidents with their date, the root cause found then, how they were reviewed and their analysis id, straight from the history, without asking the model. The button shows in the current web app as it is, since suggested replies come from the server.
+
 New analyses learn from reviewed ones. When an analysis from `/analyze`, chat or an alert webhook starts, up to 3 reviewed past analyses that score at least 0.2 against its issue description and log summary are added to the prompt, with the root cause each one gave, its verdict and the reviewer's note. The model is told to treat them as hints and check them against the evidence. Unreviewed analyses are never added, evaluation runs never use them, and `RCA_PAST_INCIDENTS_IN_PROMPT=false` turns this off. A custom prompt set with `RCA_PROMPT_PATH` gets them through a `{{pastIncidents}}` placeholder.
 
 ### Postmortem drafts
@@ -282,7 +287,7 @@ curl -s 'http://localhost:8080/api/v1/rca/analyses/trends?days=30&tz=Asia/Kolkat
 
 ### Alert webhooks
 
-Alerts can start an analysis on their own. Each webhook stays off until its secret is set, checks the HMAC-SHA256 signature (for Alertmanager and Opsgenie, the bearer token; for generic alerts, either) on every delivery, and answers `202` once the analysis is queued (`503` if too many are already queued, so the sender retries). The result is saved to history and, when `SLACK_WEBHOOK_URL` is set, posted to Slack with the severity, root cause, first recommendation and a link back to the alert. The post also names up to two past incidents that read like it (similarity 0.3 or more), with their root cause and how they were reviewed, so the team sees a problem coming back, and links to the postmortem draft when `RCA_PUBLIC_URL` is set.
+Alerts can start an analysis on their own. Each webhook stays off until its secret is set, checks the HMAC-SHA256 signature (for Alertmanager and Opsgenie, the bearer token; for GitLab, the `X-Gitlab-Token` header; for generic alerts, either) on every delivery, and answers `202` once the analysis is queued (`503` if too many are already queued, so the sender retries). The result is saved to history and, when `SLACK_WEBHOOK_URL` is set, posted to Slack with the severity, root cause, first recommendation and a link back to the alert. The post also names up to two past incidents that read like it (similarity 0.3 or more), with their root cause and how they were reviewed, so the team sees a problem coming back, and links to the postmortem draft when `RCA_PUBLIC_URL` is set.
 
 - **GitHub Actions:** add a repository or organization webhook pointing at `/api/v1/rca/webhooks/github`, content type `application/json`, with the "Workflow runs" event and your `GITHUB_WEBHOOK_SECRET`. Failed or timed-out runs are analyzed against the run's repository and branch, looking at commits from the 24 hours before the run. When `GITHUB_TOKEN` can read Actions, the tail of each failed job's log (`GITHUB_WEBHOOK_MAX_LOG_LINES`, default 300) is included.
 - **Sentry:** create an internal integration with the webhook URL `/api/v1/rca/webhooks/sentry`, turn on "Alert Rule Action" and the issue webhook, and set `SENTRY_WEBHOOK_SECRET` to its client secret. Add the integration as an action on an alert rule. The event's stack trace becomes the log input, so the analysis can open the failing lines in `SENTRY_REPO_URL`.
@@ -300,6 +305,8 @@ receivers:
 
 - **PagerDuty:** in PagerDuty, add a generic webhook (v3) subscription for a service or account pointing at `/api/v1/rca/webhooks/pagerduty`, with the event types "incident.triggered" and "incident.reopened", and set `PAGERDUTY_WEBHOOK_SECRET` to the secret PagerDuty shows once it is created. Each triggered or reopened incident becomes one analysis of `PAGERDUTY_REPO_URL`: the incident is a log line with its number, priority, service and urgency, and commits from the 24 hours before it started are checked. Signatures are checked against every `v1=` value in `X-PagerDuty-Signature`, so rotating the secret doesn't drop deliveries, and PagerDuty's test ping answers `200`. Other events, such as acknowledged or resolved, are ignored.
 
+- **GitLab CI:** in the GitLab project (or group), add a webhook under Settings > Webhooks pointing at `/api/v1/rca/webhooks/gitlab`, with the trigger "Pipeline events" and a secret token, and set `GITLAB_WEBHOOK_TOKEN` to that token. Each failed pipeline becomes one analysis of the pipeline's project (its https clone URL; `GITLAB_REPO_URL` overrides it, and `GIT_REPO_URL` is used when the project has no https URL) on the pipeline's branch: the pipeline is a log line with its project, ref, commit and commit title, followed by one line per failed job with its stage, GitLab's failure reason (such as `script_failure` or `stuck_or_timeout_failure`) and runner; jobs allowed to fail are warnings. Commits from the 24 hours before the pipeline started are checked, and the alert links back to the pipeline. Job logs are not fetched. Pipelines that pass, are running or were canceled, and other events, are ignored.
+
 - **Opsgenie:** in Opsgenie, add a Webhook integration with the URL `/api/v1/rca/webhooks/opsgenie`, turn on "Alert is created" under the actions it forwards, and add the custom header `Authorization` with the value `Bearer <OPSGENIE_WEBHOOK_TOKEN>`. Each newly created alert becomes one analysis of `OPSGENIE_REPO_URL`: the alert is a log line with its short id, priority, entity, source and tags, followed by the lines of its description (up to 200), which often hold the error itself, and commits from the 24 hours before it was created are checked. P4 and P5 alerts are logged as warnings. Other actions, such as acknowledge, close or a note, are ignored.
 
 - **Any other tool (generic JSON):** set `GENERIC_WEBHOOK_SECRET` and have the tool post JSON to `/api/v1/rca/webhooks/generic`, either signed (`X-RCA-Signature: sha256=<hex HMAC-SHA256 of the body>`, as GitHub signs) or with `Authorization: Bearer <GENERIC_WEBHOOK_SECRET>` for tools that can only set headers, such as Datadog or Grafana webhooks. Only `title` is required (`400` without it). `logs` (a string or an array of lines, up to 500) become the log input, or else the alert itself becomes one log line; `repo` and `branch` pick what to analyze (else `GENERIC_REPO_URL`); `startedAt` (ISO-8601) sets the 24-hour commit window; `url` links back to the alert; and `id` marks repeats.
@@ -313,7 +320,7 @@ curl -s -X POST https://rca.example.com/api/v1/rca/webhooks/generic \
   -d "$body"
 ```
 
-Repeats are skipped: when the same alert started an analysis within `RCA_ALERTS_DEDUP_WINDOW` (default 30 minutes), the webhook answers `200` with `"status": "duplicate"` and nothing is analyzed. A GitHub alert repeats when the same workflow fails again on the same commit, such as a re-run; a new commit is a new alert. A Sentry alert repeats when it is for the same Sentry issue, whether it came from an alert rule or the issue webhook; one without an issue id is always analyzed. An Alertmanager group repeats when Alertmanager resends it with the same firing alerts. A PagerDuty incident repeats when PagerDuty delivers the same event for it again; reopening it is a new alert. An Opsgenie alert repeats when Opsgenie delivers its creation again. A generic alert repeats when it has the same `id`; one without an `id` is always analyzed. An analysis that fails doesn't count, so the next copy is tried again.
+Repeats are skipped: when the same alert started an analysis within `RCA_ALERTS_DEDUP_WINDOW` (default 30 minutes), the webhook answers `200` with `"status": "duplicate"` and nothing is analyzed. A GitHub alert repeats when the same workflow fails again on the same commit, such as a re-run; a new commit is a new alert. A Sentry alert repeats when it is for the same Sentry issue, whether it came from an alert rule or the issue webhook; one without an issue id is always analyzed. An Alertmanager group repeats when Alertmanager resends it with the same firing alerts. A PagerDuty incident repeats when PagerDuty delivers the same event for it again; reopening it is a new alert. An Opsgenie alert repeats when Opsgenie delivers its creation again. A GitLab pipeline repeats when it is retried, or when another pipeline fails for the same commit from the same trigger (such as a push); a new commit is a new alert. A generic alert repeats when it has the same `id`; one without an `id` is always analyzed. An analysis that fails doesn't count, so the next copy is tried again.
 
 `rca.alerts.received` (tags `source`, `outcome`) counts deliveries in `/actuator/prometheus`.
 

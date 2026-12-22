@@ -85,7 +85,7 @@ class AnalysisFeedbackTest {
             .recordFeedback(id, FeedbackVerdict.PARTIAL, "token ghp_abcdefghijklmnop1234 expired")
             .orElseThrow();
 
-    assertThat(updated.feedback().note()).isEqualTo("token ghp_******** expired");
+    assertThat(updated.feedback().note()).isEqualTo("token [REDACTED:github-token] expired");
   }
 
   @Test

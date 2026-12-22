@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import com.rca.agent.analyzer.log.SecretRedactor;
 import com.rca.agent.config.RcaProperties;
 import com.rca.agent.config.RcaProperties.HistoryProperties;
 import com.rca.agent.model.RcaRequest;
@@ -42,7 +43,8 @@ import org.springframework.stereotype.Service;
  * <p>Analyses are held in memory, newest last, up to {@code rca.history.max-entries}. When {@code
  * rca.history.max-age} is set, older analyses are dropped too. When {@code rca.history.dir} is set,
  * each analysis is also written there as {@code <id>.json} and the directory is read back on
- * startup, so history survives restarts. Raw log content is never stored.
+ * startup, so history survives restarts. Raw log content is never stored, and secrets in what is
+ * stored are masked.
  */
 @Service
 public class AnalysisHistoryService {
@@ -80,6 +82,7 @@ public class AnalysisHistoryService {
   private static final String SUFFIX = ".json";
 
   private final boolean enabled;
+  private final boolean redactSecrets;
   private final boolean pastIncidentsInPrompt;
   private final int maxEntries;
   private final Duration maxAge;
@@ -94,7 +97,18 @@ public class AnalysisHistoryService {
 
   @Autowired
   public AnalysisHistoryService(RcaProperties properties) {
-    this(properties.getHistory(), Clock.systemUTC());
+    this(properties.getHistory(), Clock.systemUTC(), properties.getLog().isRedactSecrets());
+  }
+
+  /**
+   * Creates the service from history settings, masking every kind of secret that {@link
+   * SecretRedactor} knows.
+   *
+   * @param props history settings
+   * @param clock clock used to stamp saved analyses
+   */
+  public AnalysisHistoryService(HistoryProperties props, Clock clock) {
+    this(props, clock, true);
   }
 
   /**
@@ -102,9 +116,12 @@ public class AnalysisHistoryService {
    *
    * @param props history settings
    * @param clock clock used to stamp saved analyses
+   * @param redactSecrets whether API keys, passwords and other secrets are masked before saving
+   *     ({@code RCA_REDACT_SECRETS}); GitHub tokens and URL credentials are masked either way
    */
-  public AnalysisHistoryService(HistoryProperties props, Clock clock) {
+  public AnalysisHistoryService(HistoryProperties props, Clock clock, boolean redactSecrets) {
     this.enabled = props.isEnabled();
+    this.redactSecrets = redactSecrets;
     this.pastIncidentsInPrompt = props.isPastIncidentsInPrompt();
     this.maxEntries = Math.max(1, props.getMaxEntries());
     Duration age = props.getMaxAge();
@@ -126,7 +143,8 @@ public class AnalysisHistoryService {
 
   /**
    * Saves an analysis and returns the response with its new id. When history is disabled the
-   * response is returned unchanged.
+   * response is returned unchanged. The saved copy has secrets masked in the issue description,
+   * repository, root cause, evidence and recommendations; the returned response is not masked.
    *
    * @param request the request that produced the analysis
    * @param response the analysis result
@@ -142,10 +160,10 @@ public class AnalysisHistoryService {
             id,
             source == null || source.isBlank() ? "api" : source,
             clock.instant(),
-            request == null ? null : redact(request.issueDescription()),
-            request == null ? null : redact(request.repoPath()),
+            request == null ? null : mask(request.issueDescription()),
+            request == null ? null : mask(request.repoPath()),
             request == null ? null : request.branch(),
-            saved);
+            maskResult(saved));
     synchronized (records) {
       records.put(id, record);
       write(record);
@@ -157,9 +175,45 @@ public class AnalysisHistoryService {
   }
 
   /**
-   * Masks GitHub tokens and URL credentials so they never reach the history store, which may be
-   * written to disk and is readable through the history API.
+   * Masks secrets so they never reach the history store, which may be written to disk and is
+   * readable through the history API: API keys, tokens, passwords, JWTs, private keys and URL
+   * credentials, as {@code [REDACTED:<kind>]}, like the text sent to the LLM. With {@code
+   * RCA_REDACT_SECRETS=false} only GitHub tokens and URL credentials are masked, as {@link
+   * #redact(String)} does.
+   *
+   * @param text the text, may be {@code null}
+   * @return the masked text
    */
+  String mask(String text) {
+    if (text == null || !redactSecrets) return redact(text);
+    String masked = SecretRedactor.redact(text).text();
+    // Short GitHub tokens that SecretRedactor leaves alone
+    return GITHUB_TOKEN.matcher(masked).replaceAll(m -> m.group(1) + "*".repeat(8));
+  }
+
+  /**
+   * Masks the free text of an analysis result before it is saved. Code snippets and commits are
+   * kept as they are: they come from the repository, and the {@code key=value} rule would mangle
+   * code.
+   */
+  private RcaResponse maskResult(RcaResponse result) {
+    return new RcaResponse(
+        mask(result.rootCause()),
+        result.severity(),
+        maskAll(result.evidenceFromLogs()),
+        result.codeSnippets(),
+        result.relatedCommits(),
+        maskAll(result.recommendations()),
+        result.analyzedAt(),
+        result.analysisId(),
+        result.suspectCommits());
+  }
+
+  private List<String> maskAll(List<String> texts) {
+    return texts == null ? null : texts.stream().map(this::mask).toList();
+  }
+
+  /** Masks GitHub tokens and URL credentials. */
   static String redact(String text) {
     if (text == null) return null;
     String masked = GITHUB_TOKEN.matcher(text).replaceAll(m -> m.group(1) + "*".repeat(8));
@@ -254,13 +308,13 @@ public class AnalysisHistoryService {
    *
    * @param id the analysis id
    * @param verdict whether the analysis found the real root cause
-   * @param note optional note; GitHub tokens and URL credentials in it are masked
+   * @param note optional note; secrets in it are masked as in the rest of the saved analysis
    * @return the updated analysis, or empty when the id is unknown
    * @throws IllegalArgumentException when {@code verdict} is missing
    */
   public Optional<AnalysisRecord> recordFeedback(String id, FeedbackVerdict verdict, String note) {
     if (verdict == null) throw new IllegalArgumentException("verdict is required");
-    String cleanNote = note == null || note.isBlank() ? null : redact(note.strip());
+    String cleanNote = note == null || note.isBlank() ? null : mask(note.strip());
     return updateFeedback(id, new AnalysisFeedback(verdict, cleanNote, clock.instant()));
   }
 
