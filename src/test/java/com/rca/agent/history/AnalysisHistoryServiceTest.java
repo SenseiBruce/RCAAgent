@@ -226,24 +226,77 @@ class AnalysisHistoryServiceTest {
   @Test
   void save_masksTokensAndUrlCredentials() {
     AnalysisHistoryService history = new AnalysisHistoryService(props(null, 10), Clock.systemUTC());
-    RcaRequest withSecrets =
-        new RcaRequest(
-            "Push fails with ghp_abcdefghijklmnop1234 and github_pat_11ABCDEFG0123456789_xyz",
-            null,
-            null,
-            "https://x-access-token:ghs_secretsecret@github.com/acme/shop.git",
-            "main",
-            null);
 
-    RcaResponse saved = history.save(withSecrets, response("y", "LOW"), "api");
+    RcaResponse saved = history.save(requestWithTokens(), response("y", "LOW"), "api");
     AnalysisRecord record = history.find(saved.analysisId()).orElseThrow();
 
     assertThat(record.issueDescription())
-        .isEqualTo("Push fails with ghp_******** and github_pat_********")
+        .isEqualTo("Push fails with [REDACTED:github-token] and [REDACTED:github-token]")
         .doesNotContain("abcdefgh");
+    assertThat(record.repoPath())
+        .isEqualTo("https://[REDACTED:url-credentials]@github.com/acme/shop.git");
+    assertThat(history.mask("ghp_short123 and /local/repo"))
+        .isEqualTo("ghp_******** and /local/repo");
+    assertThat(history.mask(null)).isNull();
+  }
+
+  @Test
+  void save_masksSecretsInIssueAndResultButReturnsResultUnmasked() {
+    AnalysisHistoryService history = new AnalysisHistoryService(props(null, 10), Clock.systemUTC());
+    RcaResponse result =
+        new RcaResponse(
+            "Pool exhausted: jdbc:postgresql://app:Pa55word@db/shop",
+            "HIGH",
+            List.of("ERROR login failed password=hunter2", "AKIAIOSFODNN7EXAMPLE denied"),
+            List.of(new CodeSnippet("Db.java", 7, "String password = \"x\";")),
+            List.of(),
+            List.of("Rotate the leaked key sk-proj-abcdefghijklmnopqrstuvwx"),
+            Instant.parse("2026-12-01T11:00:00Z"));
+
+    RcaResponse saved =
+        history.save(request("Checkout down, api_key=abc123XYZ in the logs"), result, "chat");
+    RcaResponse stored = history.find(saved.analysisId()).orElseThrow().result();
+
+    assertThat(history.find(saved.analysisId()).orElseThrow().issueDescription())
+        .isEqualTo("Checkout down, api_key=[REDACTED:secret] in the logs");
+    assertThat(stored.rootCause())
+        .isEqualTo("Pool exhausted: jdbc:postgresql://[REDACTED:url-credentials]@db/shop");
+    assertThat(stored.evidenceFromLogs())
+        .containsExactly(
+            "ERROR login failed password=[REDACTED:secret]", "[REDACTED:aws-key] denied");
+    assertThat(stored.recommendations())
+        .containsExactly("Rotate the leaked key [REDACTED:api-key]");
+    assertThat(stored.codeSnippets().getFirst().snippet()).isEqualTo("String password = \"x\";");
+    assertThat(stored.analysisId()).isEqualTo(saved.analysisId());
+    assertThat(saved.rootCause()).contains("Pa55word");
+    assertThat(saved.evidenceFromLogs()).contains("ERROR login failed password=hunter2");
+  }
+
+  @Test
+  void save_withRedactionOff_masksOnlyTokensAndUrlCredentials() {
+    AnalysisHistoryService history =
+        new AnalysisHistoryService(props(null, 10), Clock.systemUTC(), false);
+
+    RcaResponse saved =
+        history.save(requestWithTokens(), response("password=hunter2", "LOW"), "api");
+    AnalysisRecord record = history.find(saved.analysisId()).orElseThrow();
+
+    assertThat(record.issueDescription())
+        .isEqualTo("Push fails with ghp_******** and github_pat_********");
     assertThat(record.repoPath()).isEqualTo("https://***@github.com/acme/shop.git");
+    assertThat(record.result().rootCause()).isEqualTo("password=hunter2");
     assertThat(AnalysisHistoryService.redact(null)).isNull();
     assertThat(AnalysisHistoryService.redact("/local/repo")).isEqualTo("/local/repo");
+  }
+
+  private static RcaRequest requestWithTokens() {
+    return new RcaRequest(
+        "Push fails with ghp_abcdefghijklmnop1234 and github_pat_11ABCDEFG0123456789_xyz",
+        null,
+        null,
+        "https://x-access-token:ghs_secretsecret@github.com/acme/shop.git",
+        "main",
+        null);
   }
 
   @Test
