@@ -198,7 +198,7 @@ Before log lines, the issue description and chat messages go to the LLM provider
 
 ### Analysis history
 
-Every analysis from `/analyze` and from chat is saved, and the response carries its `analysisId`. Raw log content is not stored, and GitHub tokens and credentials in URLs are masked before saving. Set `RCA_HISTORY_DIR` to keep history across restarts.
+Every analysis from `/analyze` and from chat is saved, and the response carries its `analysisId`. Raw log content is not stored, and secrets in what is stored (the issue description, repository, root cause, evidence, recommendations and review notes) are masked before saving, as `[REDACTED:<kind>]`, with the same rules as the text sent to the LLM (see [Secrets in logs](#secrets-in-logs)); the analyze response itself is returned as it is. With `RCA_REDACT_SECRETS=false`, only GitHub tokens and credentials in URLs are masked. Analyses saved before this masking keep what they had. Set `RCA_HISTORY_DIR` to keep history across restarts.
 
 ```bash
 curl -s 'http://localhost:8080/api/v1/rca/analyses?q=login&severity=HIGH&limit=10'
