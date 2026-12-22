@@ -351,6 +351,7 @@ public class RcaProperties {
     private GenericAlertProperties generic = new GenericAlertProperties();
     private OpsgenieProperties opsgenie = new OpsgenieProperties();
     private SlackProperties slack = new SlackProperties();
+    private TeamsProperties teams = new TeamsProperties();
 
     public int getWorkers() {
       return workers;
@@ -442,6 +443,14 @@ public class RcaProperties {
 
     public void setSlack(SlackProperties slack) {
       this.slack = slack;
+    }
+
+    public TeamsProperties getTeams() {
+      return teams;
+    }
+
+    public void setTeams(TeamsProperties teams) {
+      this.teams = teams;
     }
   }
 
@@ -732,6 +741,23 @@ public class RcaProperties {
 
     public void setDigestZone(String digestZone) {
       this.digestZone = digestZone;
+    }
+  }
+
+  /**
+   * Microsoft Teams webhook. Nothing is posted while {@code webhookUrl} is blank; it is the URL of
+   * a Teams Workflows webhook ("Post to a channel when a webhook request is received") or an older
+   * incoming webhook, https only.
+   */
+  public static class TeamsProperties {
+    private String webhookUrl;
+
+    public String getWebhookUrl() {
+      return webhookUrl;
+    }
+
+    public void setWebhookUrl(String webhookUrl) {
+      this.webhookUrl = webhookUrl;
     }
   }
 

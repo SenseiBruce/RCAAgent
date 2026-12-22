@@ -198,6 +198,25 @@ class AlertServiceTest {
   }
 
   @Test
+  void results_andFailures_areAlsoPostedToTeams() {
+    TeamsNotifier teams = mock(TeamsNotifier.class);
+    service.setTeams(teams);
+    byte[] body = bytes(GitHubWorkflowRunParserTest.payload("completed", "failure"));
+
+    service.handleGitHub("workflow_run", ghSig(body), body);
+
+    verify(teams).notifyResult(any(AlertEvent.class), eq(result));
+    verify(slack).notifyResult(any(AlertEvent.class), eq(result));
+
+    when(rcaService.analyze(any(), anyString())).thenThrow(new IllegalStateException("LLM down"));
+    byte[] other = bytes(OpsgenieParserTest.CREATED);
+    service.handleOpsgenie("Bearer " + OG_TOKEN, other);
+
+    verify(teams).notifyFailure(any(AlertEvent.class), eq("LLM down"));
+    verify(slack).notifyFailure(any(AlertEvent.class), eq("LLM down"));
+  }
+
+  @Test
   void sentry_eventAlert_usesConfiguredRepoAndBranch() {
     properties.getAlerts().getSentry().setRepoUrl("https://github.com/acme/shop.git");
     properties.getAlerts().getSentry().setBranch("release");

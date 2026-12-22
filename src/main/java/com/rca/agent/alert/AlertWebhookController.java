@@ -31,7 +31,8 @@ import org.springframework.web.bind.annotation.RestController;
  * </ul>
  *
  * <p>Each answers 202 once the analysis is queued; the result is saved to history and posted to
- * Slack when {@code SLACK_WEBHOOK_URL} is set.
+ * Slack when {@code SLACK_WEBHOOK_URL} is set, and to Microsoft Teams when {@code
+ * TEAMS_WEBHOOK_URL} is set.
  */
 @RestController
 @RequestMapping("/api/v1/rca/webhooks")
