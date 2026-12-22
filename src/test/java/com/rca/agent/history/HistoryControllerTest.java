@@ -40,7 +40,7 @@ class HistoryControllerTest {
 
   @Test
   void list_passesFiltersAndReturnsSummaries() throws Exception {
-    when(history.search("npe", "HIGH", null, 5))
+    when(history.search(AnalysisFilter.of("npe", "HIGH", null), 5))
         .thenReturn(
             List.of(
                 new AnalysisSummary(
@@ -65,7 +65,7 @@ class HistoryControllerTest {
 
   @Test
   void list_defaultsToTwenty() throws Exception {
-    when(history.search(null, null, null, 20)).thenReturn(List.of());
+    when(history.search(AnalysisFilter.of(null, null, null), 20)).thenReturn(List.of());
 
     mockMvc
         .perform(get("/api/v1/rca/analyses"))
@@ -137,7 +137,7 @@ class HistoryControllerTest {
 
   @Test
   void list_passesFeedbackFilter() throws Exception {
-    when(history.search(null, null, "wrong", 20))
+    when(history.search(AnalysisFilter.of(null, null, "wrong"), 20))
         .thenReturn(
             List.of(
                 new AnalysisSummary(
@@ -157,7 +157,7 @@ class HistoryControllerTest {
 
   @Test
   void list_unknownFeedbackFilter_isBadRequest() throws Exception {
-    when(history.search(null, null, "maybe", 20))
+    when(history.search(AnalysisFilter.of(null, null, "maybe"), 20))
         .thenThrow(new IllegalArgumentException("Unknown feedback filter 'maybe'"));
 
     mockMvc
@@ -559,7 +559,8 @@ class HistoryControllerTest {
                 List.of(),
                 List.of(),
                 Instant.parse("2026-12-18T09:30:00Z")));
-    when(history.export(null, "HIGH", null, 7, 1000)).thenReturn(List.of(record));
+    when(history.export(AnalysisFilter.of(null, "HIGH", null), 7, 1000))
+        .thenReturn(List.of(record));
     String row = "id-1,2026-12-18T09:30:00Z,api,HIGH,\"Login fails, users see 500\"";
 
     mockMvc
@@ -573,12 +574,50 @@ class HistoryControllerTest {
 
   @Test
   void export_badDays_isBadRequest() throws Exception {
-    when(history.export(null, null, null, 0, 1000))
+    when(history.export(AnalysisFilter.of(null, null, null), 0, 1000))
         .thenThrow(new IllegalArgumentException("days must be between 1 and 3650"));
 
     mockMvc
         .perform(get("/api/v1/rca/analyses/export").param("days", "0"))
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.code").value("IllegalArgument"));
+  }
+
+  @Test
+  void listAndExport_passSourceRepoAndCommit() throws Exception {
+    AnalysisFilter filter =
+        new AnalysisFilter(null, null, null, "gitlab-ci", "acme/shop", "1a2b3c4d");
+    when(history.search(filter, 20)).thenReturn(List.of());
+    when(history.export(filter, null, 1000)).thenReturn(List.of());
+
+    mockMvc
+        .perform(
+            get("/api/v1/rca/analyses")
+                .param("source", "gitlab-ci")
+                .param("repo", "acme/shop")
+                .param("commit", "1a2b3c4d"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$").isEmpty());
+    mockMvc
+        .perform(
+            get("/api/v1/rca/analyses/export")
+                .param("source", "gitlab-ci")
+                .param("repo", "acme/shop")
+                .param("commit", "1a2b3c4d"))
+        .andExpect(status().isOk())
+        .andExpect(content().string(containsString("id,created_at,source,severity")));
+    verify(history).search(filter, 20);
+    verify(history).export(filter, null, 1000);
+  }
+
+  @Test
+  void list_badCommit_isBadRequest() throws Exception {
+    mockMvc
+        .perform(get("/api/v1/rca/analyses").param("commit", "not-a-hash"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("IllegalArgument"));
+    mockMvc
+        .perform(get("/api/v1/rca/analyses/export").param("commit", "abc"))
+        .andExpect(status().isBadRequest());
   }
 }
