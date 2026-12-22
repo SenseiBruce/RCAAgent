@@ -373,4 +373,29 @@ class PlainTextLogParserTest {
     assertThat(entries.get(0).message().lines()).hasSize(PlainTextLogParser.MAX_FOLDED_LINES + 2);
     assertThat(entries.get(0).message()).endsWith("... (5 more lines not kept)");
   }
+
+  @Test
+  void parse_kubernetesNodeLogs_dropTheStreamAndKeepTheTrace() {
+    String content =
+        """
+                2026-12-22T10:30:00.123456789Z stdout F 2026-12-22 10:30:00,100 INFO [main] c.a.App - up
+                2026-12-22T10:30:05.000000001Z stderr F 2026-12-22 10:30:05,000 ERROR [http-1] c.a.Pay - failed
+                2026-12-22T10:30:05.000000002Z stderr F java.lang.IllegalStateException: gateway down
+                2026-12-22T10:30:05.000000003Z stderr F \tat com.acme.Pay.charge(Pay.java:42)
+                2026-12-22T10:30:06Z stdout F
+                2026-12-22T10:30:07Z stdout F no level here
+                """;
+
+    List<LogEntry> entries = parser.parse(content);
+
+    assertThat(entries).extracting(LogEntry::level).containsExactly("INFO", "ERROR", "INFO");
+    assertThat(entries.get(1).timestamp()).isEqualTo(Instant.parse("2026-12-22T10:30:05Z"));
+    assertThat(entries.get(1).message())
+        .isEqualTo(
+            "[http-1] c.a.Pay - failed\n"
+                + "java.lang.IllegalStateException: gateway down\n"
+                + "\tat com.acme.Pay.charge(Pay.java:42)");
+    assertThat(entries.get(2).timestamp()).isEqualTo(Instant.parse("2026-12-22T10:30:07Z"));
+    assertThat(entries.get(2).message()).isEqualTo("no level here");
+  }
 }

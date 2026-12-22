@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import com.rca.agent.analyzer.log.SecretRedactor;
 import com.rca.agent.config.RcaProperties;
 import com.rca.agent.config.RcaProperties.HistoryProperties;
 import com.rca.agent.model.RcaRequest;
@@ -42,7 +43,8 @@ import org.springframework.stereotype.Service;
  * <p>Analyses are held in memory, newest last, up to {@code rca.history.max-entries}. When {@code
  * rca.history.max-age} is set, older analyses are dropped too. When {@code rca.history.dir} is set,
  * each analysis is also written there as {@code <id>.json} and the directory is read back on
- * startup, so history survives restarts. Raw log content is never stored.
+ * startup, so history survives restarts. Raw log content is never stored, and secrets in what is
+ * stored are masked.
  */
 @Service
 public class AnalysisHistoryService {
@@ -80,6 +82,7 @@ public class AnalysisHistoryService {
   private static final String SUFFIX = ".json";
 
   private final boolean enabled;
+  private final boolean redactSecrets;
   private final boolean pastIncidentsInPrompt;
   private final int maxEntries;
   private final Duration maxAge;
@@ -94,7 +97,18 @@ public class AnalysisHistoryService {
 
   @Autowired
   public AnalysisHistoryService(RcaProperties properties) {
-    this(properties.getHistory(), Clock.systemUTC());
+    this(properties.getHistory(), Clock.systemUTC(), properties.getLog().isRedactSecrets());
+  }
+
+  /**
+   * Creates the service from history settings, masking every kind of secret that {@link
+   * SecretRedactor} knows.
+   *
+   * @param props history settings
+   * @param clock clock used to stamp saved analyses
+   */
+  public AnalysisHistoryService(HistoryProperties props, Clock clock) {
+    this(props, clock, true);
   }
 
   /**
@@ -102,9 +116,12 @@ public class AnalysisHistoryService {
    *
    * @param props history settings
    * @param clock clock used to stamp saved analyses
+   * @param redactSecrets whether API keys, passwords and other secrets are masked before saving
+   *     ({@code RCA_REDACT_SECRETS}); GitHub tokens and URL credentials are masked either way
    */
-  public AnalysisHistoryService(HistoryProperties props, Clock clock) {
+  public AnalysisHistoryService(HistoryProperties props, Clock clock, boolean redactSecrets) {
     this.enabled = props.isEnabled();
+    this.redactSecrets = redactSecrets;
     this.pastIncidentsInPrompt = props.isPastIncidentsInPrompt();
     this.maxEntries = Math.max(1, props.getMaxEntries());
     Duration age = props.getMaxAge();
@@ -126,7 +143,8 @@ public class AnalysisHistoryService {
 
   /**
    * Saves an analysis and returns the response with its new id. When history is disabled the
-   * response is returned unchanged.
+   * response is returned unchanged. The saved copy has secrets masked in the issue description,
+   * repository, root cause, evidence and recommendations; the returned response is not masked.
    *
    * @param request the request that produced the analysis
    * @param response the analysis result
@@ -142,10 +160,10 @@ public class AnalysisHistoryService {
             id,
             source == null || source.isBlank() ? "api" : source,
             clock.instant(),
-            request == null ? null : redact(request.issueDescription()),
-            request == null ? null : redact(request.repoPath()),
+            request == null ? null : mask(request.issueDescription()),
+            request == null ? null : mask(request.repoPath()),
             request == null ? null : request.branch(),
-            saved);
+            maskResult(saved));
     synchronized (records) {
       records.put(id, record);
       write(record);
@@ -157,9 +175,45 @@ public class AnalysisHistoryService {
   }
 
   /**
-   * Masks GitHub tokens and URL credentials so they never reach the history store, which may be
-   * written to disk and is readable through the history API.
+   * Masks secrets so they never reach the history store, which may be written to disk and is
+   * readable through the history API: API keys, tokens, passwords, JWTs, private keys and URL
+   * credentials, as {@code [REDACTED:<kind>]}, like the text sent to the LLM. With {@code
+   * RCA_REDACT_SECRETS=false} only GitHub tokens and URL credentials are masked, as {@link
+   * #redact(String)} does.
+   *
+   * @param text the text, may be {@code null}
+   * @return the masked text
    */
+  String mask(String text) {
+    if (text == null || !redactSecrets) return redact(text);
+    String masked = SecretRedactor.redact(text).text();
+    // Short GitHub tokens that SecretRedactor leaves alone
+    return GITHUB_TOKEN.matcher(masked).replaceAll(m -> m.group(1) + "*".repeat(8));
+  }
+
+  /**
+   * Masks the free text of an analysis result before it is saved. Code snippets and commits are
+   * kept as they are: they come from the repository, and the {@code key=value} rule would mangle
+   * code.
+   */
+  private RcaResponse maskResult(RcaResponse result) {
+    return new RcaResponse(
+        mask(result.rootCause()),
+        result.severity(),
+        maskAll(result.evidenceFromLogs()),
+        result.codeSnippets(),
+        result.relatedCommits(),
+        maskAll(result.recommendations()),
+        result.analyzedAt(),
+        result.analysisId(),
+        result.suspectCommits());
+  }
+
+  private List<String> maskAll(List<String> texts) {
+    return texts == null ? null : texts.stream().map(this::mask).toList();
+  }
+
+  /** Masks GitHub tokens and URL credentials. */
   static String redact(String text) {
     if (text == null) return null;
     String masked = GITHUB_TOKEN.matcher(text).replaceAll(m -> m.group(1) + "*".repeat(8));
@@ -233,18 +287,22 @@ public class AnalysisHistoryService {
    * @throws IllegalArgumentException when {@code feedback} is not a known filter
    */
   public List<AnalysisSummary> search(String query, String severity, String feedback, int limit) {
-    int size = Math.clamp(limit, 1, MAX_LIMIT);
-    String needle = query == null || query.isBlank() ? null : query.toLowerCase(Locale.ROOT);
-    Predicate<AnalysisRecord> feedbackFilter = feedbackFilter(feedback);
-    List<AnalysisRecord> snapshot;
-    synchronized (records) {
-      snapshot = new ArrayList<>(records.values());
-    }
-    return snapshot.reversed().stream()
-        .filter(r -> severity == null || severity.isBlank() || matchesSeverity(r, severity))
-        .filter(r -> needle == null || matchesText(r, needle))
-        .filter(feedbackFilter)
-        .limit(size)
+    return search(AnalysisFilter.of(query, severity, feedback), limit);
+  }
+
+  /**
+   * Lists saved analyses that match a filter, newest first.
+   *
+   * @param filter which analyses to list; text, severity, review, source, repository and commit
+   * @param limit page size, clamped to 1..{@value #MAX_LIMIT}
+   * @return matching analyses as summaries
+   * @throws IllegalArgumentException when the filter's {@code feedback} is not a known filter
+   */
+  public List<AnalysisSummary> search(AnalysisFilter filter, int limit) {
+    Predicate<AnalysisRecord> matches = matcher(filter);
+    return snapshot().reversed().stream()
+        .filter(matches)
+        .limit(Math.clamp(limit, 1, MAX_LIMIT))
         .map(AnalysisSummary::of)
         .toList();
   }
@@ -254,13 +312,13 @@ public class AnalysisHistoryService {
    *
    * @param id the analysis id
    * @param verdict whether the analysis found the real root cause
-   * @param note optional note; GitHub tokens and URL credentials in it are masked
+   * @param note optional note; secrets in it are masked as in the rest of the saved analysis
    * @return the updated analysis, or empty when the id is unknown
    * @throws IllegalArgumentException when {@code verdict} is missing
    */
   public Optional<AnalysisRecord> recordFeedback(String id, FeedbackVerdict verdict, String note) {
     if (verdict == null) throw new IllegalArgumentException("verdict is required");
-    String cleanNote = note == null || note.isBlank() ? null : redact(note.strip());
+    String cleanNote = note == null || note.isBlank() ? null : mask(note.strip());
     return updateFeedback(id, new AnalysisFeedback(verdict, cleanNote, clock.instant()));
   }
 
@@ -346,17 +404,28 @@ public class AnalysisHistoryService {
    */
   public List<AnalysisRecord> export(
       String query, String severity, String feedback, Integer days, int limit) {
+    return export(AnalysisFilter.of(query, severity, feedback), days, limit);
+  }
+
+  /**
+   * Lists saved analyses that match a filter in full, newest first, for export.
+   *
+   * @param filter which analyses to export; text, severity, review, source, repository and commit
+   * @param days optional: only analyses saved in the last this many days (1 to 3650)
+   * @param limit most analyses, clamped to 1..{@value #MAX_EXPORT}
+   * @return matching analyses, newest first
+   * @throws IllegalArgumentException when the filter's {@code feedback} is not a known filter, or
+   *     {@code days} is out of range
+   */
+  public List<AnalysisRecord> export(AnalysisFilter filter, Integer days, int limit) {
     if (days != null && (days < 1 || days > MAX_EXPORT_DAYS)) {
       throw new IllegalArgumentException("days must be between 1 and " + MAX_EXPORT_DAYS);
     }
     Instant since = days == null ? null : clock.instant().minus(Duration.ofDays(days));
-    String needle = query == null || query.isBlank() ? null : query.toLowerCase(Locale.ROOT);
-    Predicate<AnalysisRecord> feedbackFilter = feedbackFilter(feedback);
+    Predicate<AnalysisRecord> matches = matcher(filter);
     return snapshot().reversed().stream()
         .filter(r -> since == null || (r.createdAt() != null && !r.createdAt().isBefore(since)))
-        .filter(r -> severity == null || severity.isBlank() || matchesSeverity(r, severity))
-        .filter(r -> needle == null || matchesText(r, needle))
-        .filter(feedbackFilter)
+        .filter(matches)
         .limit(Math.clamp(limit, 1, MAX_EXPORT))
         .toList();
   }
@@ -517,6 +586,63 @@ public class AnalysisHistoryService {
       log.info("Analysis {} review {}", id, change);
       return Optional.of(updated);
     }
+  }
+
+  /** Combines every part of a filter; blank parts match everything. */
+  private static Predicate<AnalysisRecord> matcher(AnalysisFilter filter) {
+    if (filter == null) return r -> true;
+    Predicate<AnalysisRecord> matches = feedbackFilter(filter.feedback());
+    String query = filter.query();
+    if (query != null && !query.isBlank()) {
+      String needle = query.toLowerCase(Locale.ROOT);
+      matches = matches.and(r -> matchesText(r, needle));
+    }
+    String severity = filter.severity();
+    if (severity != null && !severity.isBlank()) {
+      matches = matches.and(r -> matchesSeverity(r, severity));
+    }
+    String source = filter.source();
+    if (source != null && !source.isBlank()) {
+      matches = matches.and(r -> source.strip().equalsIgnoreCase(r.source()));
+    }
+    String repo = filter.repo();
+    if (repo != null && !trimRepo(repo).isEmpty()) {
+      String wanted = trimRepo(repo);
+      matches = matches.and(r -> r.repoPath() != null && trimRepo(r.repoPath()).contains(wanted));
+    }
+    String commit = filter.commit();
+    if (commit != null && !commit.isBlank()) {
+      String hash = commit.strip().toLowerCase(Locale.ROOT);
+      matches = matches.and(r -> namesCommit(r, hash));
+    }
+    return matches;
+  }
+
+  /** Lower-cases a repository path or URL and drops a trailing {@code /} or {@code .git}. */
+  private static String trimRepo(String repo) {
+    String value = repo.strip().toLowerCase(Locale.ROOT);
+    while (value.endsWith("/")) value = value.substring(0, value.length() - 1);
+    if (value.endsWith(".git")) value = value.substring(0, value.length() - 4);
+    return value;
+  }
+
+  /**
+   * Whether an analysis named this commit as a suspect or related commit. Saved ids are short, so a
+   * full hash matches the short id it starts with, and a short hash matches longer ids.
+   */
+  private static boolean namesCommit(AnalysisRecord r, String hash) {
+    if (r.result() == null) return false;
+    List<String> ids = new ArrayList<>();
+    r.result().suspectCommits().forEach(c -> ids.add(c.commitId()));
+    if (r.result().relatedCommits() != null) {
+      r.result().relatedCommits().forEach(c -> ids.add(c.commitId()));
+    }
+    for (String id : ids) {
+      if (id == null || id.length() < 4) continue;
+      String saved = id.toLowerCase(Locale.ROOT);
+      if (saved.startsWith(hash) || hash.startsWith(saved)) return true;
+    }
+    return false;
   }
 
   private static Predicate<AnalysisRecord> feedbackFilter(String feedback) {

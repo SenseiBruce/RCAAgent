@@ -22,6 +22,8 @@ Prompts use `{{variable}}` placeholders that are replaced at runtime:
 | `{{codeContext}}` | Source code snippets at error locations with line markers |
 | `{{gitSummary}}` | Recent commits + git blame for referenced files |
 
+Rendered prompts are kept under `RCA_PROMPT_MAX_CHARS` characters (default `100000`, `0` for no limit): the longest sections are shortened to fit, each keeping its start and end, and `{{issueDescription}}` is never cut.
+
 ## Customization
 
 ### Option 1: Override via environment variable

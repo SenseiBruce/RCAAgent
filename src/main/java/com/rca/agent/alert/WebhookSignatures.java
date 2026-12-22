@@ -98,6 +98,18 @@ public final class WebhookSignatures {
     return MessageDigest.isEqual(digest(token), given);
   }
 
+  /**
+   * Checks a header that carries the shared token as it is, as GitLab sends {@code X-Gitlab-Token}.
+   *
+   * @param token the expected token
+   * @param header the header value
+   * @return whether the header is that token
+   */
+  public static boolean verifyToken(String token, String header) {
+    if (token == null || token.isEmpty() || header == null) return false;
+    return MessageDigest.isEqual(digest(token), digest(header.trim()));
+  }
+
   /** Hashes before comparing, so the comparison takes the same time whatever the lengths. */
   private static byte[] digest(String value) {
     try {
