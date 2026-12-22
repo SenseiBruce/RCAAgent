@@ -130,6 +130,7 @@ class SetupStatusServiceTest {
   void webhooksAndNotifications_areListedByName_withoutTheirValues() {
     properties.getAlerts().getGithub().setSecret("gh-secret-value");
     properties.getAlerts().getOpsgenie().setToken("og-token-value");
+    properties.getAlerts().getJenkins().setToken("jenkins-token-value");
     properties.getAlerts().getSlack().setWebhookUrl("https://hooks.slack.com/services/T0/B0/xyz");
     properties.getGit().setRepoUrl("https://github.com/acme/shop");
 
@@ -142,12 +143,20 @@ class SetupStatusServiceTest {
         .containsEntry("alertmanager", false)
         .containsEntry("pagerduty", false)
         .containsEntry("generic", false)
+        .containsEntry("jenkins", true)
+        .containsEntry("gitlab", false)
+        .containsEntry("circleci", false)
         .doesNotContainKey("slack");
-    assertThat(status.notifications()).containsEntry("slack", true).doesNotContainKey("github");
+    assertThat(status.notifications())
+        .containsEntry("slack", true)
+        .containsEntry("teams", false)
+        .doesNotContainKey("github")
+        .doesNotContainKey("jenkins");
     assertThat(status.git()).isEqualTo(new SetupStatus.Git(true, false));
     assertThat(status.toString())
         .doesNotContain("gh-secret-value")
         .doesNotContain("og-token-value")
+        .doesNotContain("jenkins-token-value")
         .doesNotContain("hooks.slack.com")
         .doesNotContain("or-key-123")
         .doesNotContain("acme/shop")
