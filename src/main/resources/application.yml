@@ -60,6 +60,9 @@ rca:
       secret: ${SENTRY_WEBHOOK_SECRET:}
       repo-url: ${SENTRY_REPO_URL:}
       branch: ${SENTRY_REPO_BRANCH:}
+    circleci:
+      secret: ${CIRCLECI_WEBHOOK_SECRET:}
+      repo-url: ${CIRCLECI_REPO_URL:}
     alertmanager:
       token: ${ALERTMANAGER_WEBHOOK_TOKEN:}
       repo-url: ${ALERTMANAGER_REPO_URL:}

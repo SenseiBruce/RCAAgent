@@ -402,6 +402,7 @@ public class RcaProperties {
     private Duration dedupWindow = Duration.ofMinutes(30);
     private GitHubAlertProperties github = new GitHubAlertProperties();
     private SentryAlertProperties sentry = new SentryAlertProperties();
+    private CircleCiAlertProperties circleci = new CircleCiAlertProperties();
     private AlertmanagerProperties alertmanager = new AlertmanagerProperties();
     private PagerDutyProperties pagerduty = new PagerDutyProperties();
     private GitLabAlertProperties gitlab = new GitLabAlertProperties();
@@ -452,6 +453,14 @@ public class RcaProperties {
 
     public void setSentry(SentryAlertProperties sentry) {
       this.sentry = sentry;
+    }
+
+    public CircleCiAlertProperties getCircleci() {
+      return circleci;
+    }
+
+    public void setCircleci(CircleCiAlertProperties circleci) {
+      this.circleci = circleci;
     }
 
     public AlertmanagerProperties getAlertmanager() {
@@ -580,6 +589,35 @@ public class RcaProperties {
 
     public void setBranch(String branch) {
       this.branch = branch;
+    }
+  }
+
+  /**
+   * CircleCI webhook settings. The webhook is off while {@code secret} is blank; it is the secret
+   * set on the CircleCI project's webhook, which signs each delivery.
+   */
+  public static class CircleCiAlertProperties {
+    private String secret;
+    private String repoUrl;
+
+    public String getSecret() {
+      return secret;
+    }
+
+    public void setSecret(String secret) {
+      this.secret = secret;
+    }
+
+    /**
+     * Repository to analyze for every workflow, such as a mirror; blank uses the pipeline's own
+     * repository, or {@code rca.git.repo-url} when the pipeline names no https repository.
+     */
+    public String getRepoUrl() {
+      return repoUrl;
+    }
+
+    public void setRepoUrl(String repoUrl) {
+      this.repoUrl = repoUrl;
     }
   }
 

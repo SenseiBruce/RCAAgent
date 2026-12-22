@@ -14,6 +14,7 @@
 
 ### Added
 
+- CircleCI webhook (`/api/v1/rca/webhooks/circleci`, signed with `CIRCLECI_WEBHOOK_SECRET`): each failed or errored workflow starts an analysis of the pipeline's repository and branch (the fork for fork pull requests, or `CIRCLECI_REPO_URL`), with a link back to the workflow in Slack posts; reruns on the same commit are skipped
 - The same analysis request sent again within `RCA_ANALYSIS_CACHE_TTL` (default 10 minutes, `0` = off) gets the earlier answer and `analysisId` without a second LLM call or saved analysis; identical requests that arrive together share one analysis; hits and misses are in the `rca_analysis_cache_total` metric
 - Analysis prompts are kept under `RCA_PROMPT_MAX_CHARS` characters (default 100000, `0` = no limit): the longest sections (logs, code, git history, past incidents) are shortened to fit, keeping their start and end with a note of how much was left out, so a huge log paste no longer makes the LLM provider reject the request
 - More log formats: syslog (RFC 3164 and 5424), klog (Kubernetes components), logfmt (slog, logrus, go-kit), Kubernetes node log lines (`stdout F` / `stderr F`), Docker `json-file` records with their stack traces put back together, pino/bunyan numeric levels, epoch timestamps, `journalctl -o json`, Google Cloud `textPayload`, structlog and ECS `log.level`

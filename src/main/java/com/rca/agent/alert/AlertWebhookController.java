@@ -18,6 +18,8 @@ import org.springframework.web.bind.annotation.RestController;
  *       are analyzed. Signed with {@code GITHUB_WEBHOOK_SECRET}.
  *   <li>{@code POST /api/v1/rca/webhooks/sentry} — Sentry alert rules and new issues. Signed with
  *       {@code SENTRY_WEBHOOK_SECRET}.
+ *   <li>{@code POST /api/v1/rca/webhooks/circleci} — CircleCI {@code workflow-completed} events;
+ *       failed and errored workflows are analyzed. Signed with {@code CIRCLECI_WEBHOOK_SECRET}.
  *   <li>{@code POST /api/v1/rca/webhooks/alertmanager} — Prometheus Alertmanager; firing alert
  *       groups are analyzed. Authorized with the bearer token {@code ALERTMANAGER_WEBHOOK_TOKEN}.
  *   <li>{@code POST /api/v1/rca/webhooks/pagerduty} — PagerDuty v3 webhooks; triggered and reopened
@@ -64,6 +66,17 @@ public class AlertWebhookController {
     byte[] body = readBounded(request);
     if (body == null) return toResponse(alertService.rejectOversizedSentry());
     return toResponse(alertService.handleSentry(resource, signature, body));
+  }
+
+  @PostMapping("/circleci")
+  public ResponseEntity<Map<String, String>> circleci(
+      @RequestHeader(value = "circleci-event-type", required = false) String event,
+      @RequestHeader(value = "circleci-signature", required = false) String signature,
+      HttpServletRequest request)
+      throws IOException {
+    byte[] body = readBounded(request);
+    if (body == null) return toResponse(alertService.rejectOversizedCircleCi());
+    return toResponse(alertService.handleCircleCi(event, signature, body));
   }
 
   @PostMapping("/alertmanager")

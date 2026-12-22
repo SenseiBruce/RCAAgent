@@ -68,6 +68,19 @@ public final class WebhookSignatures {
   }
 
   /**
+   * Checks CircleCI's {@code circleci-signature} header: comma-separated {@code v1=<hex>}
+   * signatures, any of which may match.
+   *
+   * @param secret the webhook's secret
+   * @param body the raw request body
+   * @param header the header value
+   * @return whether a signature matches
+   */
+  public static boolean verifyCircleCi(String secret, byte[] body, String header) {
+    return verifyPagerDuty(secret, body, header);
+  }
+
+  /**
    * Checks an {@code Authorization: Bearer <token>} header, as Alertmanager sends it.
    *
    * @param token the expected token
