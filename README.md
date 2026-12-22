@@ -157,6 +157,7 @@ Machine-readable schema: [docs/openapi.yaml](docs/openapi.yaml). Request bodies 
 | `POST` | `/api/v1/rca/chat` | Conversational RCA |
 | `POST` | `/api/v1/rca/fix` | Generate a fix PR (`X-GitHub-Token` header) |
 | `GET` | `/api/v1/rca/health` | Liveness string |
+| `GET` | `/api/v1/rca/status` | Setup check: LLM provider and model and whether its key is set, history storage, which alert webhooks and notification targets are on, alert queue use, and plain-language `problems` (such as a missing API key or a history directory that can't be written) and `warnings`; `ready` is `false` while there are problems. No secrets, URLs or paths |
 | `GET` | `/actuator/health` | Spring Actuator health |
 | `GET` | `/actuator/prometheus` | Metrics |
 

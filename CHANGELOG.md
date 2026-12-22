@@ -14,6 +14,7 @@
 
 ### Added
 
+- `GET /api/v1/rca/status` shows how the service is set up (LLM provider and model and whether its key is set, history storage, alert webhooks and notification targets that are on, alert queue use) and lists settings that make analyses fail, such as a missing API key or a history directory that can't be written, with `ready` false while any remain; it holds no secrets, URLs or paths
 - `GET /api/v1/rca/analyses/export` downloads saved analyses as CSV (the list's filters plus `days`, up to 10000 rows) for spreadsheets and incident reviews; fields that a spreadsheet would run as a formula get a leading `'`
 - Secrets in logs and the issue description (API keys, tokens, passwords, JWTs, private keys, credentials in URLs) are masked as `[REDACTED:<kind>]` before they are sent to the LLM or written to this service's log; `RCA_REDACT_SECRETS=false` turns it off
 - `RCA_HISTORY_MAX_AGE` deletes saved analyses older than a set age (on startup, on save and hourly), and `DELETE /api/v1/rca/analyses/{id}` deletes one analysis; it needs `RCA_HISTORY_DELETE_TOKEN` as a bearer token and is off while that is unset

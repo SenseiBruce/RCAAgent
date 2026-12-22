@@ -482,6 +482,29 @@ public class AlertService {
         new ThreadPoolExecutor.AbortPolicy());
   }
 
+  /**
+   * How busy the alert queue is right now.
+   *
+   * @param queued alerts waiting for a worker
+   * @param running analyses running now
+   * @param capacity most alerts that can wait; past this the webhooks answer 503
+   * @param workers analyses that can run at once
+   */
+  public record QueueStatus(int queued, int running, int capacity, int workers) {}
+
+  /** Returns how many alerts are waiting and running, for the status page. */
+  public QueueStatus queueStatus() {
+    int capacity = Math.max(1, properties.getAlerts().getQueueCapacity());
+    int workers = Math.max(1, properties.getAlerts().getWorkers());
+    if (executor instanceof ThreadPoolExecutor pool) {
+      int waiting = pool.getQueue().size();
+      int room = pool.getQueue().remainingCapacity();
+      return new QueueStatus(
+          waiting, pool.getActiveCount(), waiting + room, pool.getMaximumPoolSize());
+    }
+    return new QueueStatus(0, 0, capacity, workers);
+  }
+
   /** Stops taking new alerts and gives running analyses a short time to finish. */
   @PreDestroy
   public void shutdown() {
