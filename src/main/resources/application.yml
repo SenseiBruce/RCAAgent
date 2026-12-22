@@ -74,6 +74,8 @@ rca:
       public-url: ${RCA_PUBLIC_URL:}
       digest-cron: ${SLACK_DIGEST_CRON:}
       digest-zone: ${SLACK_DIGEST_ZONE:UTC}
+    teams:
+      webhook-url: ${TEAMS_WEBHOOK_URL:}
 
 logging:
   level:

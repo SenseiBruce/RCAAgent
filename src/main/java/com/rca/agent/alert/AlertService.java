@@ -27,7 +27,7 @@ import org.springframework.stereotype.Service;
 
 /**
  * Checks and parses alert webhooks, then runs each analysis in the background: fetch extra logs
- * when possible, analyze (which saves to history), and post the result to Slack.
+ * when possible, analyze (which saves to history), and post the result to Slack and Teams.
  *
  * <p>A webhook stays off until its secret is set. Work is queued on a small bounded pool; when the
  * queue is full the webhook answers 503 so the sender retries later.
@@ -51,6 +51,7 @@ public class AlertService {
   private final RcaService rcaService;
   private final GitHubActionsLogFetcher logFetcher;
   private final SlackNotifier slack;
+  private TeamsNotifier teams;
   private final ExecutorService executor;
   private final MeterRegistry meterRegistry;
   private final ObjectMapper mapper = new ObjectMapper();
@@ -94,6 +95,16 @@ public class AlertService {
     this.slack = slack;
     this.meterRegistry = meterRegistry;
     this.executor = executor;
+  }
+
+  /**
+   * Sets where results are also posted to Microsoft Teams; without it they go to Slack only.
+   *
+   * @param teams the Teams notifier, which posts nothing until {@code TEAMS_WEBHOOK_URL} is set
+   */
+  @Autowired(required = false)
+  public void setTeams(TeamsNotifier teams) {
+    this.teams = teams;
   }
 
   /**
@@ -430,11 +441,13 @@ public class AlertService {
       RcaResponse result = rcaService.analyze(event.toRequest(extraLogs), event.source());
       log.info("Alert analysis {} finished for {}", result.analysisId(), event.source());
       slack.notifyResult(event, result);
+      if (teams != null) teams.notifyResult(event, result);
     } catch (RuntimeException e) {
       release(event.fingerprint(), started);
       log.error("Alert analysis failed for {}", event.source(), e);
-      slack.notifyFailure(
-          event, e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
+      String reason = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+      slack.notifyFailure(event, reason);
+      if (teams != null) teams.notifyFailure(event, reason);
     }
   }
 

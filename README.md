@@ -120,6 +120,7 @@ See [`.env.example`](.env.example) for every environment variable. Common values
 | `RCA_PUBLIC_URL` | Where people reach this service (https), such as `https://rca.example.com`; Slack posts then link to each analysis's postmortem draft | empty |
 | `SLACK_DIGEST_CRON` | When to post the weekly incident digest to Slack, as a Spring cron expression such as `0 0 9 * * MON` | empty (off) |
 | `SLACK_DIGEST_ZONE` | Time zone of the digest's schedule and of the days it counts, such as `Asia/Kolkata` | `UTC` |
+| `TEAMS_WEBHOOK_URL` | Microsoft Teams webhook (https) that receives each alert's result, from a Teams Workflows "Post to a channel when a webhook request is received" flow or an older incoming webhook | empty (off) |
 | `RCA_EVAL_ENABLED` | Turn on the evaluation API (each case is a real LLM call) | `false` |
 | `RCA_EVAL_DIR` | Directory with extra evaluation cases (`*.json`) | empty |
 | `RCA_EVAL_PASS_THRESHOLD` | Score a case needs to pass (0 to 1) | `0.7` |
@@ -281,7 +282,7 @@ curl -s 'http://localhost:8080/api/v1/rca/analyses/trends?days=30&tz=Asia/Kolkat
 
 ### Alert webhooks
 
-Alerts can start an analysis on their own. Each webhook stays off until its secret is set, checks the HMAC-SHA256 signature (for Alertmanager and Opsgenie, the bearer token; for generic alerts, either) on every delivery, and answers `202` once the analysis is queued (`503` if too many are already queued, so the sender retries). The result is saved to history and, when `SLACK_WEBHOOK_URL` is set, posted to Slack with the severity, root cause, first recommendation and a link back to the alert. The post also names up to two past incidents that read like it (similarity 0.3 or more), with their root cause and how they were reviewed, so the team sees a problem coming back, and links to the postmortem draft when `RCA_PUBLIC_URL` is set.
+Alerts can start an analysis on their own. Each webhook stays off until its secret is set, checks the HMAC-SHA256 signature (for Alertmanager and Opsgenie, the bearer token; for generic alerts, either) on every delivery, and answers `202` once the analysis is queued (`503` if too many are already queued, so the sender retries). The result is saved to history and, when `SLACK_WEBHOOK_URL` is set, posted to Slack with the severity, root cause, first recommendation and a link back to the alert. The post also names up to two past incidents that read like it (similarity 0.3 or more), with their root cause and how they were reviewed, so the team sees a problem coming back, and links to the postmortem draft when `RCA_PUBLIC_URL` is set. When `TEAMS_WEBHOOK_URL` is set, the same result goes to a Microsoft Teams channel too (see below).
 
 - **GitHub Actions:** add a repository or organization webhook pointing at `/api/v1/rca/webhooks/github`, content type `application/json`, with the "Workflow runs" event and your `GITHUB_WEBHOOK_SECRET`. Failed or timed-out runs are analyzed against the run's repository and branch, looking at commits from the 24 hours before the run. When `GITHUB_TOKEN` can read Actions, the tail of each failed job's log (`GITHUB_WEBHOOK_MAX_LOG_LINES`, default 300) is included.
 - **Sentry:** create an internal integration with the webhook URL `/api/v1/rca/webhooks/sentry`, turn on "Alert Rule Action" and the issue webhook, and set `SENTRY_WEBHOOK_SECRET` to its client secret. Add the integration as an action on an alert rule. The event's stack trace becomes the log input, so the analysis can open the failing lines in `SENTRY_REPO_URL`.
@@ -315,6 +316,10 @@ curl -s -X POST https://rca.example.com/api/v1/rca/webhooks/generic \
 Repeats are skipped: when the same alert started an analysis within `RCA_ALERTS_DEDUP_WINDOW` (default 30 minutes), the webhook answers `200` with `"status": "duplicate"` and nothing is analyzed. A GitHub alert repeats when the same workflow fails again on the same commit, such as a re-run; a new commit is a new alert. A Sentry alert repeats when it is for the same Sentry issue, whether it came from an alert rule or the issue webhook; one without an issue id is always analyzed. An Alertmanager group repeats when Alertmanager resends it with the same firing alerts. A PagerDuty incident repeats when PagerDuty delivers the same event for it again; reopening it is a new alert. An Opsgenie alert repeats when Opsgenie delivers its creation again. A generic alert repeats when it has the same `id`; one without an `id` is always analyzed. An analysis that fails doesn't count, so the next copy is tried again.
 
 `rca.alerts.received` (tags `source`, `outcome`) counts deliveries in `/actuator/prometheus`.
+
+### Microsoft Teams
+
+To get alert results in a Teams channel, create a webhook for it and set `TEAMS_WEBHOOK_URL`: in Teams, open the channel's Workflows and pick "Post to a channel when a webhook request is received" (or use an older incoming webhook connector), then copy the URL it shows. Each result is posted as an Adaptive Card with the issue, severity, root cause, first step and up to two past incidents that read like it, with buttons to open the alert and, when `RCA_PUBLIC_URL` is set, the postmortem draft; an analysis that fails is posted with its reason. Teams works alongside Slack or on its own. Alert text can't add links of its own to the card. The weekly digest still goes to Slack only.
 
 ### Weekly Slack digest
 
