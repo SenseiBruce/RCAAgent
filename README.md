@@ -97,7 +97,7 @@ See [`.env.example`](.env.example) for every environment variable. Common values
 | `OPENAI_API_KEY` | OpenAI key | empty |
 | `AWS_REGION` | Bedrock region | `us-east-1` |
 | `GITHUB_TOKEN` | Optional; needed only for auto-fix PRs | empty |
-| `RCA_REDACT_SECRETS` | Mask API keys, tokens, passwords, private keys and URL credentials in logs and the issue description before they are sent to the LLM | `true` |
+| `RCA_REDACT_SECRETS` | Mask API keys, tokens, passwords, private keys and URL credentials in logs, the issue description and chat messages before they are sent to the LLM | `true` |
 | `RCA_HISTORY_ENABLED` | Save each analysis so it can be listed and reopened | `true` |
 | `RCA_HISTORY_DIR` | Directory for saved analyses (one JSON file each); blank keeps them in memory only | empty |
 | `RCA_HISTORY_MAX_ENTRIES` | Oldest analyses are dropped past this count | `500` |
@@ -194,11 +194,11 @@ Stack traces stay with the line that logged them, so the model sees an error tog
 
 ### Secrets in logs
 
-Before log lines and the issue description go to the LLM provider, secrets in them are masked as `[REDACTED:<kind>]`, so the model still sees that a value was there: AWS access key ids, GitHub, Slack, OpenAI, Anthropic, Stripe and Google API keys, JWTs, `Bearer`/`Basic` credentials, PEM private keys, the user and password in URLs (`postgres://app:pw@db` becomes `postgres://[REDACTED:url-credentials]@db`), and values after keys such as `password`, `secret`, `token`, `api_key` or `X-Api-Key` (`password=hunter2`, `"api_key": "..."`). Values that hide nothing (`null`, `${DB_SECRET}`, `****`, a plain lowercase word as in `token: expired`) and names like `max_tokens` or `PasswordPolicy.java:31` are left alone. Source code and git history in the prompt are not masked. Set `RCA_REDACT_SECRETS=false` to send logs as they are.
+Before log lines, the issue description and chat messages go to the LLM provider, secrets in them are masked as `[REDACTED:<kind>]`, so the model still sees that a value was there: AWS access key ids, GitHub, Slack, OpenAI, Anthropic, Stripe and Google API keys, JWTs, `Bearer`/`Basic` credentials, PEM private keys, the user and password in URLs (`postgres://app:pw@db` becomes `postgres://[REDACTED:url-credentials]@db`), and values after keys such as `password`, `secret`, `token`, `api_key` or `X-Api-Key` (`password=hunter2`, `"api_key": "..."`). Values that hide nothing (`null`, `${DB_SECRET}`, `****`, a plain lowercase word as in `token: expired`) and names like `max_tokens` or `PasswordPolicy.java:31` are left alone. In the chat, a message is masked before it is kept in the conversation, so a log pasted with a password in it never reaches the model, on that turn or later ones (a GitHub token pasted for auto-fix is still taken out and kept for the fix, as before). Source code and git history in the prompt are not masked. Set `RCA_REDACT_SECRETS=false` to send logs and messages as they are.
 
 ### Analysis history
 
-Every analysis from `/analyze` and from chat is saved, and the response carries its `analysisId`. Raw log content is not stored, and GitHub tokens and credentials in URLs are masked before saving. Set `RCA_HISTORY_DIR` to keep history across restarts.
+Every analysis from `/analyze` and from chat is saved, and the response carries its `analysisId`. Raw log content is not stored, and secrets in what is stored (the issue description, repository, root cause, evidence, recommendations and review notes) are masked before saving, as `[REDACTED:<kind>]`, with the same rules as the text sent to the LLM (see [Secrets in logs](#secrets-in-logs)); the analyze response itself is returned as it is. With `RCA_REDACT_SECRETS=false`, only GitHub tokens and credentials in URLs are masked. Analyses saved before this masking keep what they had. Set `RCA_HISTORY_DIR` to keep history across restarts.
 
 ```bash
 curl -s 'http://localhost:8080/api/v1/rca/analyses?q=login&severity=HIGH&limit=10'
